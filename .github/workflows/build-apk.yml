@@ -1,0 +1,40 @@
+name: Build Calculator APK
+
+on:
+  push:
+    paths:
+      - "android-calculator/**"
+      - ".github/workflows/build-apk.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "current"
+
+      - name: Run unit tests & build Debug APK
+        working-directory: android-calculator
+        run: |
+          gradle testDebugUnitTest assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: calculator-debug-apk
+          path: android-calculator/app/build/outputs/apk/debug/*.apk

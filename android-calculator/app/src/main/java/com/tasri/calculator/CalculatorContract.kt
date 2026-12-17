@@ -1,0 +1,35 @@
+package com.tasri.calculator
+
+enum class AngleMode { DEG, RAD }
+
+data class HistoryEntry(
+    val id: Long,
+    val expression: String,
+    val result: String,
+    val timestampMillis: Long
+)
+
+data class CalculatorUiState(
+    val expression: String = "",
+    val cursorPosition: Int = 0,
+    val livePreview: String = "",
+    val isResultShown: Boolean = false,
+    val errorMessage: String? = null,
+    val angleMode: AngleMode = AngleMode.DEG,
+    val isInverse: Boolean = false,
+    val isScientificExpanded: Boolean = false,
+    val history: List<HistoryEntry> = emptyList()
+)
+
+sealed interface CalculatorAction {
+    data class InputToken(val token: String) : CalculatorAction
+    data class MoveCursor(val position: Int) : CalculatorAction
+    data object Backspace : CalculatorAction
+    data object ClearAll : CalculatorAction
+    data object Evaluate : CalculatorAction
+    data object ToggleAngleMode : CalculatorAction
+    data object ToggleInverse : CalculatorAction
+    data object ToggleScientific : CalculatorAction
+    data class SelectHistory(val entry: HistoryEntry) : CalculatorAction
+    data object ClearHistory : CalculatorAction
+}
