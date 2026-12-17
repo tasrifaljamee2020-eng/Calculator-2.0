@@ -9,10 +9,10 @@ plugins {
 android {
     namespace = "com.tasri.calculator"
     compileSdk {
-    version = release(37) {
-        minorApiLevel = 1
+        version = release(37) {
+            minorApiLevel = 1
+        }
     }
-}
 
     defaultConfig {
         applicationId = "com.tasri.calculator"
