@@ -2,11 +2,8 @@ package com.tasri.calculator.ui.components
 
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -36,9 +33,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -58,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextLayoutResult
@@ -342,7 +337,7 @@ private fun DisplayTopBar(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.History,
+                    imageVector = CalculatorIcons.History,
                     contentDescription = if (isHistoryOpen) "Close history" else "Open history",
                     modifier = Modifier.size(22.dp)
                 )
@@ -352,7 +347,7 @@ private fun DisplayTopBar(
         Box {
             IconButton(onClick = { onMenuExpandedChange(true) }) {
                 Icon(
-                    imageVector = Icons.Rounded.MoreVert,
+                    imageVector = CalculatorIcons.MoreVert,
                     contentDescription = "More options",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -487,16 +482,23 @@ private fun InteractiveExpressionText(
     val textMeasurer = rememberTextMeasurer()
     var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "cursorBlink")
-    val cursorAlpha by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 530),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "cursorAlpha"
-    )
+    val cursorAlpha = remember { Animatable(1f) }
+    LaunchedEffect(expression, cursorPosition) {
+        cursorAlpha.snapTo(1f)
+        val deadlineNanos = System.nanoTime() + 10_000_000_000L
+        while (System.nanoTime() < deadlineNanos) {
+            cursorAlpha.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(durationMillis = 530)
+            )
+            if (System.nanoTime() >= deadlineNanos) break
+            cursorAlpha.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 530)
+            )
+        }
+        cursorAlpha.snapTo(1f)
+    }
 
     val candidateSizes: List<TextUnit> = remember(isCompactHeight, isHistoryOpen) {
         when {
@@ -565,7 +567,8 @@ private fun InteractiveExpressionText(
                     modifier = Modifier
                         .height(with(LocalDensity.current) { chosenFontSize.toDp() * 1.15f })
                         .width(2.dp)
-                        .background(colors.cursorColor.copy(alpha = cursorAlpha))
+                        .graphicsLayer { alpha = cursorAlpha.value }
+                        .background(colors.cursorColor)
                         .clickable { onMoveCursor(0) }
                 )
             } else {
@@ -598,7 +601,7 @@ private fun InteractiveExpressionText(
                             val strokePx = 2.dp.toPx()
                             val x = rect.left.coerceIn(strokePx / 2f, size.width - strokePx / 2f)
                             drawLine(
-                                color = cursorColor.copy(alpha = cursorAlpha),
+                                color = cursorColor.copy(alpha = cursorAlpha.value),
                                 start = Offset(x, rect.top + 4f),
                                 end = Offset(x, rect.bottom - 4f),
                                 strokeWidth = strokePx

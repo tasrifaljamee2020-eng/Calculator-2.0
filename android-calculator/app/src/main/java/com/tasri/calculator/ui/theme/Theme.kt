@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -493,23 +494,32 @@ fun CalculatorTheme(
 ) {
     val context = LocalContext.current
 
-    val colorScheme = when (settings.colorPalette) {
-        ColorPalette.DYNAMIC -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            } else {
-                if (darkTheme) DefaultDarkScheme else DefaultLightScheme
+    val colorScheme = remember(settings.colorPalette, darkTheme, context) {
+        when (settings.colorPalette) {
+            ColorPalette.DYNAMIC -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                } else {
+                    if (darkTheme) DefaultDarkScheme else DefaultLightScheme
+                }
             }
+            ColorPalette.AMOLED_BLACK -> AmoledBlackScheme
+            ColorPalette.SLATE -> if (darkTheme) SlateDarkScheme else SlateLightScheme
+            ColorPalette.CYBERPUNK -> if (darkTheme) CyberpunkDarkScheme else CyberpunkLightScheme
+            ColorPalette.MINT -> if (darkTheme) MintDarkScheme else MintLightScheme
+            ColorPalette.SUNSET -> if (darkTheme) SunsetDarkScheme else SunsetLightScheme
         }
-        ColorPalette.AMOLED_BLACK -> AmoledBlackScheme
-        ColorPalette.SLATE -> if (darkTheme) SlateDarkScheme else SlateLightScheme
-        ColorPalette.CYBERPUNK -> if (darkTheme) CyberpunkDarkScheme else CyberpunkLightScheme
-        ColorPalette.MINT -> if (darkTheme) MintDarkScheme else MintLightScheme
-        ColorPalette.SUNSET -> if (darkTheme) SunsetDarkScheme else SunsetLightScheme
     }
 
-    val calculatorColors = colorScheme.toCalculatorColors()
-    val textConfig = textConfigFor(settings.fontChoice, settings.isTabularNumbers)
+    val calculatorColors = remember(colorScheme) {
+        colorScheme.toCalculatorColors()
+    }
+    val textConfig = remember(settings.fontChoice, settings.isTabularNumbers) {
+        textConfigFor(settings.fontChoice, settings.isTabularNumbers)
+    }
+    val typography = remember(textConfig) {
+        buildTypography(textConfig)
+    }
 
     CompositionLocalProvider(
         LocalCalculatorColors provides calculatorColors,
@@ -518,7 +528,7 @@ fun CalculatorTheme(
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
             motionScheme = MotionScheme.expressive(),
-            typography = buildTypography(textConfig),
+            typography = typography,
             content = content
         )
     }

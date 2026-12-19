@@ -24,10 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Backspace
-import androidx.compose.material.icons.rounded.UnfoldLess
-import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -209,7 +205,7 @@ private val BASIC_ROWS: List<List<CalcKeySpec>> = listOf(
             label = "",
             style = KeyStyle.DIGIT,
             contentDescription = "Backspace",
-            icon = Icons.AutoMirrored.Outlined.Backspace
+            icon = CalculatorIcons.Backspace
         ) { CalculatorAction.Backspace },
         CalcKeySpec("=", KeyStyle.EQUALS, "Equals") { CalculatorAction.Evaluate }
     )
@@ -478,7 +474,7 @@ private fun ScientificTogglePill(
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
-                imageVector = if (expanded) Icons.Rounded.UnfoldLess else Icons.Rounded.UnfoldMore,
+                imageVector = if (expanded) CalculatorIcons.UnfoldLess else CalculatorIcons.UnfoldMore,
                 contentDescription = if (expanded) "Hide scientific functions" else "Show scientific functions",
                 modifier = Modifier.size(20.dp)
             )

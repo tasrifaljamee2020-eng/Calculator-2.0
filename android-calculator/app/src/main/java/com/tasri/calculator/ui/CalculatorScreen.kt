@@ -4,7 +4,6 @@ import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -73,7 +72,7 @@ fun CalculatorScreen(
                     onOpenAboutDialog = { showAboutDialog = true },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(if (isCompactHeight) 0.36f else 0.42f)
+                        .weight(if (isCompactHeight) 0.44f else 0.42f)
                 )
 
                 if (isCompactHeight) {
@@ -83,7 +82,7 @@ fun CalculatorScreen(
                         onAction = viewModel::onAction,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(0.64f)
+                            .weight(0.56f)
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 } else {
@@ -128,7 +127,6 @@ fun CalculatorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f - displayWeight)
-                        .fillMaxHeight()
                         .padding(
                             horizontal = if (isWidePortrait) 20.dp else 12.dp,
                             vertical = if (isWidePortrait) 12.dp else 8.dp

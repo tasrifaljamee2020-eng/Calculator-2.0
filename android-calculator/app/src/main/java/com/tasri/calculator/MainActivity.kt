@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tasri.calculator.engine.CalculatorEngine
+import com.tasri.calculator.ui.CalculatorScreen
+import com.tasri.calculator.ui.theme.CalculatorTheme
 import kotlin.concurrent.thread
 import android.graphics.Color as AndroidColor
 
@@ -30,10 +32,10 @@ import android.graphics.Color as AndroidColor
  *  3. The expensive one-time math constants are warmed up on a background thread so the first keystroke
  *     is not the one that pays for them.
  *
- * Required signatures of the two Phase 2 composables this file calls:
+ * Calls the Phase 2 UI directly (no intermediate entry-point file):
  *
- *     @Composable fun CalculatorTheme(settings: CustomizationSettings, darkTheme: Boolean, content: @Composable () -> Unit)
- *     @Composable fun CalculatorScreen(settings: CustomizationSettings, onUpdateCustomization: (CustomizationSettings) -> Unit)
+ *     com.tasri.calculator.ui.theme.CalculatorTheme(settings, darkTheme, content)
+ *     com.tasri.calculator.ui.CalculatorScreen(settings, onUpdateCustomization)
  *
  * `CalculatorScreen` keeps obtaining its own CalculatorViewModel (default parameter), as before.
  */
