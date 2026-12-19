@@ -53,6 +53,7 @@ class CustomizationContractTest {
         assertEquals(ColorPalette.DYNAMIC, d.colorPalette)
         assertEquals(FontChoice.GEOMETRIC, d.fontChoice)
         assertTrue(d.isTabularNumbers)
+        assertFalse(d.isUltraLightMode)          // M3 Expressive motion stays the default
     }
 
     @Test fun darkResolution() {

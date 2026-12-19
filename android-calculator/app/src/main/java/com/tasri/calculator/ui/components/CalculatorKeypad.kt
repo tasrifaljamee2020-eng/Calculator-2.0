@@ -216,6 +216,7 @@ fun PortraitKeypad(
     state: CalculatorUiState,
     keyShape: KeyShape,
     isWidePortrait: Boolean,
+    isUltraLightMode: Boolean,
     onAction: (CalculatorAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -234,53 +235,55 @@ fun PortraitKeypad(
     ) {
         ScientificTogglePill(
             expanded = expanded,
+            isUltraLightMode = isUltraLightMode,
             onToggle = { onAction(CalculatorAction.ToggleScientific) },
             modifier = Modifier.padding(start = 6.dp)
         )
 
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
+        if (isUltraLightMode) {
+            if (expanded) {
+                ScientificRowsGrid(
+                    sciRows = sciRows,
+                    state = state,
+                    keyShape = keyShape,
+                    isWidePortrait = isWidePortrait,
+                    isUltraLightMode = true,
+                    colGap = colGap,
+                    onAction = onAction,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(0.35f)
                 )
-            ) + fadeIn(),
-            exit = shrinkVertically(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow
-                )
-            ) + fadeOut(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.35f, fill = false)
-        ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            }
+        } else {
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeIn(),
+                exit = shrinkVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeOut(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.35f, fill = false)
             ) {
-                for (row in sciRows) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(colGap)
-                    ) {
-                        for (spec in row) {
-                            ExpressiveCalcKey(
-                                spec = spec,
-                                state = state,
-                                keyShape = keyShape,
-                                onAction = onAction,
-                                fontSize = if (isWidePortrait) 21.sp else 18.sp,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                            )
-                        }
-                    }
-                }
+                ScientificRowsGrid(
+                    sciRows = sciRows,
+                    state = state,
+                    keyShape = keyShape,
+                    isWidePortrait = isWidePortrait,
+                    isUltraLightMode = false,
+                    colGap = colGap,
+                    onAction = onAction,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
 
@@ -309,6 +312,7 @@ fun PortraitKeypad(
                             spec = spec,
                             state = state,
                             keyShape = keyShape,
+                            isUltraLightMode = isUltraLightMode,
                             onAction = onAction,
                             fontSize = fontSize,
                             modifier = Modifier
@@ -323,15 +327,57 @@ fun PortraitKeypad(
 }
 
 @Composable
+private fun ScientificRowsGrid(
+    sciRows: List<List<CalcKeySpec>>,
+    state: CalculatorUiState,
+    keyShape: KeyShape,
+    isWidePortrait: Boolean,
+    isUltraLightMode: Boolean,
+    colGap: Dp,
+    onAction: (CalculatorAction) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        for (row in sciRows) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(colGap)
+            ) {
+                for (spec in row) {
+                    ExpressiveCalcKey(
+                        spec = spec,
+                        state = state,
+                        keyShape = keyShape,
+                        isUltraLightMode = isUltraLightMode,
+                        onAction = onAction,
+                        fontSize = if (isWidePortrait) 21.sp else 18.sp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun CompactLandscapeKeypad(
     state: CalculatorUiState,
     keyShape: KeyShape,
+    isUltraLightMode: Boolean,
     onAction: (CalculatorAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
     DualPaneKeypad(
         state = state,
         keyShape = keyShape,
+        isUltraLightMode = isUltraLightMode,
         onAction = onAction,
         sciWeight = 0.43f,
         basicWeight = 0.57f,
@@ -346,12 +392,14 @@ fun CompactLandscapeKeypad(
 fun TabletDualKeypad(
     state: CalculatorUiState,
     keyShape: KeyShape,
+    isUltraLightMode: Boolean,
     onAction: (CalculatorAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
     DualPaneKeypad(
         state = state,
         keyShape = keyShape,
+        isUltraLightMode = isUltraLightMode,
         onAction = onAction,
         sciWeight = 0.42f,
         basicWeight = 0.58f,
@@ -366,6 +414,7 @@ fun TabletDualKeypad(
 private fun DualPaneKeypad(
     state: CalculatorUiState,
     keyShape: KeyShape,
+    isUltraLightMode: Boolean,
     onAction: (CalculatorAction) -> Unit,
     sciWeight: Float,
     basicWeight: Float,
@@ -398,6 +447,7 @@ private fun DualPaneKeypad(
                             spec = spec,
                             state = state,
                             keyShape = keyShape,
+                            isUltraLightMode = isUltraLightMode,
                             onAction = onAction,
                             fontSize = sciFontSize,
                             modifier = Modifier
@@ -427,6 +477,7 @@ private fun DualPaneKeypad(
                             spec = spec,
                             state = state,
                             keyShape = keyShape,
+                            isUltraLightMode = isUltraLightMode,
                             onAction = onAction,
                             fontSize = if (spec.label == "AC") basicFontSize * 0.85f else basicFontSize,
                             modifier = Modifier
@@ -444,34 +495,11 @@ private fun DualPaneKeypad(
 @Composable
 private fun ScientificTogglePill(
     expanded: Boolean,
+    isUltraLightMode: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.90f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "toggleScale"
-    )
-
-    Surface(
-        onClick = onToggle,
-        shape = CircleShape,
-        color = Color.Transparent,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        interactionSource = interactionSource,
-        modifier = modifier
-            .height(26.dp)
-            .width(40.dp)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-    ) {
+    val toggleContent: @Composable () -> Unit = {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = if (expanded) CalculatorIcons.UnfoldLess else CalculatorIcons.UnfoldMore,
@@ -479,6 +507,46 @@ private fun ScientificTogglePill(
                 modifier = Modifier.size(20.dp)
             )
         }
+    }
+
+    if (isUltraLightMode) {
+        Surface(
+            onClick = onToggle,
+            shape = CircleShape,
+            color = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = modifier
+                .height(26.dp)
+                .width(40.dp),
+            content = toggleContent
+        )
+    } else {
+        val interactionSource = remember { MutableInteractionSource() }
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val scale by animateFloatAsState(
+            targetValue = if (isPressed) 0.90f else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
+            ),
+            label = "toggleScale"
+        )
+
+        Surface(
+            onClick = onToggle,
+            shape = CircleShape,
+            color = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            interactionSource = interactionSource,
+            modifier = modifier
+                .height(26.dp)
+                .width(40.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
+            content = toggleContent
+        )
     }
 }
 
@@ -488,6 +556,7 @@ private fun ExpressiveCalcKey(
     spec: CalcKeySpec,
     state: CalculatorUiState,
     keyShape: KeyShape,
+    isUltraLightMode: Boolean,
     onAction: (CalculatorAction) -> Unit,
     fontSize: TextUnit,
     modifier: Modifier = Modifier
@@ -495,32 +564,6 @@ private fun ExpressiveCalcKey(
     val colors = MaterialTheme.calculatorColors
     val textConfig = MaterialTheme.calculatorTextConfig
     val haptic = LocalHapticFeedback.current
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
-    val targetCorner = if (isPressed) {
-        keyShape.pressedRadiusDp.dp
-    } else {
-        keyShape.restingRadiusDp.dp
-    }
-
-    val cornerRadius by animateDpAsState(
-        targetValue = targetCorner,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "keyCornerMorph"
-    )
-
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.94f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "keyPressScale"
-    )
 
     val (containerColor, contentColor) = when (spec.style) {
         KeyStyle.DIGIT -> colors.digitContainer to colors.digitContent
@@ -531,22 +574,7 @@ private fun ExpressiveCalcKey(
         KeyStyle.EQUALS -> colors.equalsContainer to colors.equalsContent
     }
 
-    Surface(
-        onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            onAction(spec.onClick(state))
-        },
-        shape = RoundedCornerShape(cornerRadius),
-        color = containerColor,
-        contentColor = contentColor,
-        interactionSource = interactionSource,
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .semantics { contentDescription = spec.contentDescription }
-    ) {
+    val keyContent: @Composable () -> Unit = {
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
@@ -570,5 +598,64 @@ private fun ExpressiveCalcKey(
                 )
             }
         }
+    }
+
+    if (isUltraLightMode) {
+        Surface(
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onAction(spec.onClick(state))
+            },
+            shape = RoundedCornerShape(keyShape.restingRadiusDp.dp),
+            color = containerColor,
+            contentColor = contentColor,
+            modifier = modifier.semantics { contentDescription = spec.contentDescription },
+            content = keyContent
+        )
+    } else {
+        val interactionSource = remember { MutableInteractionSource() }
+        val isPressed by interactionSource.collectIsPressedAsState()
+
+        val targetCorner = if (isPressed) {
+            keyShape.pressedRadiusDp.dp
+        } else {
+            keyShape.restingRadiusDp.dp
+        }
+
+        val cornerRadius by animateDpAsState(
+            targetValue = targetCorner,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
+            ),
+            label = "keyCornerMorph"
+        )
+
+        val scale by animateFloatAsState(
+            targetValue = if (isPressed) 0.94f else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
+            ),
+            label = "keyPressScale"
+        )
+
+        Surface(
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onAction(spec.onClick(state))
+            },
+            shape = RoundedCornerShape(cornerRadius),
+            color = containerColor,
+            contentColor = contentColor,
+            interactionSource = interactionSource,
+            modifier = modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .semantics { contentDescription = spec.contentDescription },
+            content = keyContent
+        )
     }
 }

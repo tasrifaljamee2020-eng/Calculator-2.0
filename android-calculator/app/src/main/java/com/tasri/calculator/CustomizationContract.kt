@@ -34,7 +34,12 @@ data class CustomizationSettings(
     val keyShape: KeyShape = KeyShape.SQUIRCLE,
     val colorPalette: ColorPalette = ColorPalette.DYNAMIC,
     val fontChoice: FontChoice = FontChoice.GEOMETRIC,
-    val isTabularNumbers: Boolean = true
+    val isTabularNumbers: Boolean = true,
+    /**
+     * Budget-device mode. When true the UI must skip spring/morph/shape animations and respond instantly
+     * (zero-frame-drop on low-end tablets). Default false keeps the Material 3 Expressive motion.
+     */
+    val isUltraLightMode: Boolean = false
 ) {
     companion object {
         val Default = CustomizationSettings()

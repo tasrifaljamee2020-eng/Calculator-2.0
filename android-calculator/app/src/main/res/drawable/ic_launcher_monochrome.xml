@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Monochrome layer for Android 13+ themed icons: only the alpha channel is used (the system tints it).
+    Same silhouette as the foreground, glyphs cut out.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M36.5,30h9a6.5,6.5 0 0 1 6.5,6.5v9a6.5,6.5 0 0 1 -6.5,6.5h-9a6.5,6.5 0 0 1 -6.5,-6.5v-9a6.5,6.5 0 0 1 6.5,-6.5zM39.6,35L42.4,35L42.4,39.6L47,39.6L47,42.4L42.4,42.4L42.4,47L39.6,47L39.6,42.4L35,42.4L35,39.6L39.6,39.6zM62.5,30h9a6.5,6.5 0 0 1 6.5,6.5v9a6.5,6.5 0 0 1 -6.5,6.5h-9a6.5,6.5 0 0 1 -6.5,-6.5v-9a6.5,6.5 0 0 1 6.5,-6.5zM61,39.6L73,39.6L73,42.4L61,42.4zM36.5,56h9a6.5,6.5 0 0 1 6.5,6.5v9a6.5,6.5 0 0 1 -6.5,6.5h-9a6.5,6.5 0 0 1 -6.5,-6.5v-9a6.5,6.5 0 0 1 6.5,-6.5zM44.68,61.34L46.66,63.32L42.98,67L46.66,70.68L44.68,72.66L41,68.98L37.32,72.66L35.34,70.68L39.02,67L35.34,63.32L37.32,61.34L41,65.02zM62.5,56h9a6.5,6.5 0 0 1 6.5,6.5v9a6.5,6.5 0 0 1 -6.5,6.5h-9a6.5,6.5 0 0 1 -6.5,-6.5v-9a6.5,6.5 0 0 1 6.5,-6.5zM61,62.8L73,62.8L73,65.4L61,65.4zM61,68.6L73,68.6L73,71.2L61,71.2z" />
+</vector>

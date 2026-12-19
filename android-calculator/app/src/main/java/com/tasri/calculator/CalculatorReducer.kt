@@ -4,6 +4,7 @@ import com.tasri.calculator.engine.CalculatorEngine
 import com.tasri.calculator.engine.EvalResult
 import com.tasri.calculator.engine.ExpressionEditor
 import com.tasri.calculator.engine.ExpressionTokens
+import com.tasri.calculator.engine.PasteSanitizer
 
 /**
  * Pure state machine behind the calculator UX: (state, action) -> new state (+ side-effect requests).
@@ -36,6 +37,7 @@ class CalculatorReducer(private val engine: CalculatorEngine = CalculatorEngine(
         CalculatorAction.ToggleScientific -> Output(state.copy(isScientificExpanded = !state.isScientificExpanded))
         is CalculatorAction.SelectHistory -> Output(onSelectHistory(state, action.entry))
         CalculatorAction.ClearHistory -> Output(state, clearHistory = true)
+        is CalculatorAction.PasteText -> Output(onPaste(state, action.rawText))
     }
 
     private fun onInput(state: CalculatorUiState, rawToken: String): CalculatorUiState {
@@ -61,6 +63,31 @@ class CalculatorReducer(private val engine: CalculatorEngine = CalculatorEngine(
                 isResultShown = false,
                 errorMessage = null
             )
+        )
+    }
+
+    /**
+     * Pastes clipboard text: sanitised by [PasteSanitizer], then inserted token by token with the same editing
+     * rules as typing (so "5++3" collapses, an unmatched ")" is ignored, ...). Tokens the editor rejects are
+     * skipped; if nothing at all can be inserted the state is returned unchanged. After "=", pasting always
+     * starts a fresh expression (a pasted "-5" is the number minus five, not "result minus 5").
+     */
+    private fun onPaste(state: CalculatorUiState, rawText: String): CalculatorUiState {
+        val tokens = PasteSanitizer.toTokens(rawText)
+        if (tokens.isEmpty()) return state
+
+        var text = if (state.isResultShown) "" else state.expression
+        var cursor = if (state.isResultShown) 0 else state.cursorPosition.coerceIn(0, text.length)
+        var inserted = false
+        for (token in tokens) {
+            val edit = ExpressionEditor.insertToken(text, cursor, token) ?: continue
+            text = edit.text
+            cursor = edit.cursor
+            inserted = true
+        }
+        if (!inserted) return state
+        return refresh(
+            state.copy(expression = text, cursorPosition = cursor, isResultShown = false, errorMessage = null)
         )
     }
 

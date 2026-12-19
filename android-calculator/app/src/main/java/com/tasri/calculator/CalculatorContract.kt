@@ -32,4 +32,6 @@ sealed interface CalculatorAction {
     data object ToggleScientific : CalculatorAction
     data class SelectHistory(val entry: HistoryEntry) : CalculatorAction
     data object ClearHistory : CalculatorAction
+    /** Clipboard text; cleaned by `PasteSanitizer` and inserted at the cursor (or replaces a shown result). */
+    data class PasteText(val rawText: String) : CalculatorAction
 }

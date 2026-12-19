@@ -329,6 +329,42 @@ fun CustomizationSheet(
                     }
                 )
             }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // 6. Ultra-Light Mode (Reduce Animations) toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                        onUpdateSettings(
+                            settings.copy(isUltraLightMode = !settings.isUltraLightMode)
+                        )
+                    }
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Ultra-Light Mode (Reduce Animations)",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = "Skip spring morphs, transitions, and cursor blink for instant response",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Switch(
+                    checked = settings.isUltraLightMode,
+                    onCheckedChange = { checked ->
+                        onUpdateSettings(settings.copy(isUltraLightMode = checked))
+                    }
+                )
+            }
         }
     }
 }

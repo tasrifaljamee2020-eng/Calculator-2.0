@@ -53,8 +53,12 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -73,11 +77,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@Suppress("DEPRECATION")
 @Composable
 fun CalculatorDisplaySection(
     state: CalculatorUiState,
     isHistoryOpen: Boolean,
     isCompactHeight: Boolean,
+    isUltraLightMode: Boolean,
     onToggleHistory: () -> Unit,
     onSetHistoryOpen: (Boolean) -> Unit,
     onAction: (CalculatorAction) -> Unit,
@@ -88,8 +94,16 @@ fun CalculatorDisplaySection(
     val colors = MaterialTheme.calculatorColors
     val textConfig = MaterialTheme.calculatorTextConfig
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val clipboardManager = LocalClipboardManager.current
     val swipeThresholdPx = with(density) { 28.dp.toPx() }
     var menuExpanded by remember { mutableStateOf(false) }
+    var copyPasteMenuExpanded by remember { mutableStateOf(false) }
+
+    val openCopyPasteMenu = {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        copyPasteMenuExpanded = true
+    }
 
     Column(
         modifier = modifier
@@ -145,31 +159,45 @@ fun CalculatorDisplaySection(
                 }
             )
 
-            AnimatedVisibility(
-                visible = isHistoryOpen,
-                enter = expandVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow
+            if (isUltraLightMode) {
+                if (isHistoryOpen) {
+                    HistoryPanel(
+                        history = state.history,
+                        onSelectEntry = { entry ->
+                            onAction(CalculatorAction.SelectHistory(entry))
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
                     )
-                ) + fadeIn(),
-                exit = shrinkVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow
+                }
+            } else {
+                AnimatedVisibility(
+                    visible = isHistoryOpen,
+                    enter = expandVertically(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) + fadeIn(),
+                    exit = shrinkVertically(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) + fadeOut(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                ) {
+                    HistoryPanel(
+                        history = state.history,
+                        onSelectEntry = { entry ->
+                            onAction(CalculatorAction.SelectHistory(entry))
+                        },
+                        modifier = Modifier.fillMaxSize()
                     )
-                ) + fadeOut(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false)
-            ) {
-                HistoryPanel(
-                    history = state.history,
-                    onSelectEntry = { entry ->
-                        onAction(CalculatorAction.SelectHistory(entry))
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
+                }
             }
 
             if (isHistoryOpen) {
@@ -190,112 +218,170 @@ fun CalculatorDisplaySection(
             }
         }
 
-        Column(
+        val showResultMode = state.isResultShown && state.errorMessage == null
+        val canCopy = state.expression.isNotEmpty() || state.livePreview.isNotEmpty()
+
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (!isHistoryOpen) Modifier.weight(1f) else Modifier)
-                .padding(
-                    horizontal = 20.dp,
-                    vertical = if (isCompactHeight) 4.dp else 12.dp
-                ),
-            verticalArrangement = Arrangement.Bottom
-        ) {
-            if (isHistoryOpen) {
-                Text(
-                    text = "Current expression",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 4.dp)
-                )
-            }
-
-            val showResultMode = state.isResultShown && state.errorMessage == null
-
-            if (showResultMode) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pointerInput(state.expression) {
-                            detectTapGestures {
-                                onAction(CalculatorAction.MoveCursor(state.expression.length))
-                            }
-                        },
-                    horizontalAlignment = Alignment.End
-                ) {
-                    Text(
-                        text = state.expression,
-                        fontSize = if (isCompactHeight) 18.sp else 24.sp,
-                        fontFamily = textConfig.displayFontFamily,
-                        fontWeight = FontWeight.Normal,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 6.dp))
-                    Text(
-                        text = state.livePreview,
-                        fontSize = if (isCompactHeight) 36.sp else 52.sp,
-                        fontFamily = textConfig.displayFontFamily,
-                        fontWeight = textConfig.displayFontWeight,
-                        letterSpacing = textConfig.displayLetterSpacing,
-                        style = TextStyle(fontFeatureSettings = textConfig.numberFeatureSettings),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.fillMaxWidth()
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onLongPress = { openCopyPasteMenu() }
                     )
                 }
-            } else {
-                InteractiveExpressionText(
-                    expression = state.expression,
-                    cursorPosition = state.cursorPosition,
-                    isCompactHeight = isCompactHeight,
-                    isHistoryOpen = isHistoryOpen,
-                    onMoveCursor = { pos -> onAction(CalculatorAction.MoveCursor(pos)) },
-                    modifier = Modifier.fillMaxWidth()
-                )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomEnd)
+                    .padding(
+                        horizontal = 20.dp,
+                        vertical = if (isCompactHeight) 4.dp else 12.dp
+                    ),
+                verticalArrangement = Arrangement.Bottom
+            ) {
+                if (isHistoryOpen) {
+                    Text(
+                        text = "Current expression",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
+                }
 
-                Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 6.dp))
+                if (showResultMode) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pointerInput(state.expression) {
+                                detectTapGestures(
+                                    onTap = {
+                                        onAction(CalculatorAction.MoveCursor(state.expression.length))
+                                    },
+                                    onLongPress = { openCopyPasteMenu() }
+                                )
+                            },
+                        horizontalAlignment = Alignment.End
+                    ) {
+                        Text(
+                            text = state.expression,
+                            fontSize = if (isCompactHeight) 18.sp else 24.sp,
+                            fontFamily = textConfig.displayFontFamily,
+                            fontWeight = FontWeight.Normal,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 6.dp))
+                        Text(
+                            text = state.livePreview,
+                            fontSize = if (isCompactHeight) 36.sp else 52.sp,
+                            fontFamily = textConfig.displayFontFamily,
+                            fontWeight = textConfig.displayFontWeight,
+                            letterSpacing = textConfig.displayLetterSpacing,
+                            style = TextStyle(fontFeatureSettings = textConfig.numberFeatureSettings),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                } else {
+                    InteractiveExpressionText(
+                        expression = state.expression,
+                        cursorPosition = state.cursorPosition,
+                        isCompactHeight = isCompactHeight,
+                        isHistoryOpen = isHistoryOpen,
+                        isUltraLightMode = isUltraLightMode,
+                        onMoveCursor = { pos -> onAction(CalculatorAction.MoveCursor(pos)) },
+                        onLongPress = openCopyPasteMenu,
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
-                val previewHeight = if (isCompactHeight) 28.dp else 40.dp
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(previewHeight),
-                    contentAlignment = Alignment.CenterEnd
-                ) {
-                    when {
-                        state.errorMessage != null -> {
-                            Text(
-                                text = state.errorMessage,
-                                color = MaterialTheme.colorScheme.error,
-                                fontSize = if (isCompactHeight) 18.sp else 24.sp,
-                                fontFamily = textConfig.displayFontFamily,
-                                style = TextStyle(fontFeatureSettings = textConfig.numberFeatureSettings),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.End
-                            )
-                        }
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 6.dp))
 
-                        state.livePreview.isNotEmpty() -> {
-                            Text(
-                                text = state.livePreview,
-                                color = colors.previewText,
-                                fontSize = if (isCompactHeight) 22.sp else 30.sp,
-                                fontFamily = textConfig.displayFontFamily,
-                                fontWeight = textConfig.displayFontWeight,
-                                letterSpacing = textConfig.displayLetterSpacing,
-                                style = TextStyle(fontFeatureSettings = textConfig.numberFeatureSettings),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.End
-                            )
+                    val previewHeight = if (isCompactHeight) 28.dp else 40.dp
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(previewHeight),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        when {
+                            state.errorMessage != null -> {
+                                Text(
+                                    text = state.errorMessage,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontSize = if (isCompactHeight) 18.sp else 24.sp,
+                                    fontFamily = textConfig.displayFontFamily,
+                                    style = TextStyle(fontFeatureSettings = textConfig.numberFeatureSettings),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.End
+                                )
+                            }
+
+                            state.livePreview.isNotEmpty() -> {
+                                Text(
+                                    text = state.livePreview,
+                                    color = colors.previewText,
+                                    fontSize = if (isCompactHeight) 22.sp else 30.sp,
+                                    fontFamily = textConfig.displayFontFamily,
+                                    fontWeight = textConfig.displayFontWeight,
+                                    letterSpacing = textConfig.displayLetterSpacing,
+                                    style = TextStyle(fontFeatureSettings = textConfig.numberFeatureSettings),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.End
+                                )
+                            }
                         }
                     }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 20.dp, bottom = 12.dp)
+            ) {
+                DropdownMenu(
+                    expanded = copyPasteMenuExpanded,
+                    onDismissRequest = { copyPasteMenuExpanded = false },
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    if (canCopy) {
+                        DropdownMenuItem(
+                            text = { Text("Copy") },
+                            onClick = {
+                                val raw = if (showResultMode) {
+                                    state.livePreview
+                                } else {
+                                    state.livePreview.ifEmpty { state.expression }
+                                }
+                                val normalized = raw.replace('\u2212', '-')
+                                if (normalized.isNotEmpty()) {
+                                    clipboardManager.setText(AnnotatedString(normalized))
+                                }
+                                copyPasteMenuExpanded = false
+                            }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Paste") },
+                        enabled = clipboardManager.hasText(),
+                        onClick = {
+                            val clipText = clipboardManager.getText()?.text
+                            if (!clipText.isNullOrEmpty()) {
+                                onAction(CalculatorAction.PasteText(clipText))
+                            }
+                            copyPasteMenuExpanded = false
+                        }
+                    )
                 }
             }
         }
@@ -473,7 +559,9 @@ private fun InteractiveExpressionText(
     cursorPosition: Int,
     isCompactHeight: Boolean,
     isHistoryOpen: Boolean,
+    isUltraLightMode: Boolean,
     onMoveCursor: (Int) -> Unit,
+    onLongPress: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.calculatorColors
@@ -483,8 +571,9 @@ private fun InteractiveExpressionText(
     var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
 
     val cursorAlpha = remember { Animatable(1f) }
-    LaunchedEffect(expression, cursorPosition) {
+    LaunchedEffect(expression, cursorPosition, isUltraLightMode) {
         cursorAlpha.snapTo(1f)
+        if (isUltraLightMode) return@LaunchedEffect
         val deadlineNanos = System.nanoTime() + 10_000_000_000L
         while (System.nanoTime() < deadlineNanos) {
             cursorAlpha.animateTo(
@@ -569,7 +658,12 @@ private fun InteractiveExpressionText(
                         .width(2.dp)
                         .graphicsLayer { alpha = cursorAlpha.value }
                         .background(colors.cursorColor)
-                        .clickable { onMoveCursor(0) }
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onTap = { onMoveCursor(0) },
+                                onLongPress = { onLongPress() }
+                            )
+                        }
                 )
             } else {
                 val cursorColor = colors.cursorColor
@@ -586,13 +680,16 @@ private fun InteractiveExpressionText(
                     onTextLayout = { textLayoutResult = it },
                     modifier = Modifier
                         .pointerInput(displayText) {
-                            detectTapGestures { offset ->
-                                val layout = textLayoutResult ?: return@detectTapGestures
-                                val tappedIndex = layout
-                                    .getOffsetForPosition(offset)
-                                    .coerceIn(0, displayText.length)
-                                onMoveCursor(tappedIndex)
-                            }
+                            detectTapGestures(
+                                onTap = { offset ->
+                                    val layout = textLayoutResult ?: return@detectTapGestures
+                                    val tappedIndex = layout
+                                        .getOffsetForPosition(offset)
+                                        .coerceIn(0, displayText.length)
+                                    onMoveCursor(tappedIndex)
+                                },
+                                onLongPress = { onLongPress() }
+                            )
                         }
                         .drawWithContent {
                             drawContent()
