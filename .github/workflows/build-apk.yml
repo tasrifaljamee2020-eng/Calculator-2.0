@@ -28,13 +28,13 @@ jobs:
         with:
           gradle-version: "current"
 
-      - name: Run unit tests & build Debug APK
+      - name: Run unit tests & build Optimized Release APK
         working-directory: android-calculator
         run: |
-          gradle testDebugUnitTest assembleDebug
+          gradle testDebugUnitTest assembleRelease
 
-      - name: Upload APK
+      - name: Upload Release APK
         uses: actions/upload-artifact@v7
         with:
-          name: calculator-debug-apk
-          path: android-calculator/app/build/outputs/apk/debug/*.apk
+          name: calculator-release-apk
+          path: android-calculator/app/build/outputs/apk/release/*.apk
