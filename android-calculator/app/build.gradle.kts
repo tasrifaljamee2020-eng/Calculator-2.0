@@ -19,12 +19,22 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "0.3.0"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 full mode: code shrinking, optimisation and obfuscation + resource shrinking.
+            // This is what removes the multi-second cold start of the unoptimised debug build.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            // No private keystore in CI: sign with the debug key so app-release.apk is installable.
+            // Fine for sideloading/testing; use a real upload key before any store release.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
@@ -48,7 +58,7 @@ dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
     implementation(composeBom)
 
-    // Compose UI + Material 3 (1.5.x via the BOM, needed by the Phase 2 Expressive UI)
+    // Compose UI + Material 3 (1.5.x via the BOM)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
@@ -62,7 +72,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.0")
 
-    // Local-only calculation history. No network libraries anywhere in this project.
+    // Local-only storage (calculation history + customization). No network libraries anywhere.
     implementation("androidx.datastore:datastore-preferences:1.3.0")
 
     testImplementation("junit:junit:4.13.2")

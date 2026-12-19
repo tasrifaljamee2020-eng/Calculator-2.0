@@ -1,85 +1,117 @@
 package com.tasri.calculator
 
-import android.content.Context
-import android.graphics.Color
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
-import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.tasri.calculator.ui.CalculatorScreen
-import com.tasri.calculator.ui.theme.CalculatorTheme
-import com.tasri.calculator.ui.theme.ThemeMode
+import com.tasri.calculator.engine.CalculatorEngine
+import kotlin.concurrent.thread
+import android.graphics.Color as AndroidColor
 
+/**
+ * Startup rules (Phase 3):
+ *  1. Nothing in [onCreate] touches the disk. Customization is read asynchronously by [PreferencesStore];
+ *     until it arrives, only the window background is visible (no wrong-theme flash, no blocked main thread).
+ *  2. System bars and window background always follow the *resolved* theme (see [isDark] / [isPitchBlack]).
+ *  3. The expensive one-time math constants are warmed up on a background thread so the first keystroke
+ *     is not the one that pays for them.
+ *
+ * Required signatures of the two Phase 2 composables this file calls:
+ *
+ *     @Composable fun CalculatorTheme(settings: CustomizationSettings, darkTheme: Boolean, content: @Composable () -> Unit)
+ *     @Composable fun CalculatorScreen(settings: CustomizationSettings, onUpdateCustomization: (CustomizationSettings) -> Unit)
+ *
+ * `CalculatorScreen` keeps obtaining its own CalculatorViewModel (default parameter), as before.
+ */
 class MainActivity : ComponentActivity() {
 
-    @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Starts the background read immediately; returns without waiting for disk.
+        val store = PreferencesStore.get(applicationContext)
 
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val initialThemeMode = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name)
-            ?.let { saved -> ThemeMode.entries.firstOrNull { it.name == saved } }
-            ?: ThemeMode.SYSTEM
+        enableEdgeToEdge()                       // must precede super.onCreate()
+        super.onCreate(savedInstanceState)
+
+        window.setBackgroundDrawable(ColorDrawable(initialWindowColor(store.settings.value)))
+        warmUpMathEngine()
 
         setContent {
-            var themeMode by remember { mutableStateOf(initialThemeMode) }
+            val loaded by store.settings.collectAsStateWithLifecycle()
+            val settings = loaded
             val systemDark = isSystemInDarkTheme()
-            val darkTheme = when (themeMode) {
-                ThemeMode.SYSTEM -> systemDark
-                ThemeMode.LIGHT -> false
-                ThemeMode.DARK -> true
-            }
+            val darkTheme = settings?.isDark(systemDark) ?: systemDark
+            val pitchBlack = settings?.isPitchBlack ?: false
 
-            LaunchedEffect(darkTheme) {
-                enableEdgeToEdge(
-                    statusBarStyle = if (darkTheme) {
-                        SystemBarStyle.dark(Color.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                    },
-                    navigationBarStyle = if (darkTheme) {
-                        SystemBarStyle.dark(Color.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                    }
-                )
-            }
+            SystemBarsEffect(activity = this@MainActivity, darkTheme = darkTheme, pitchBlack = pitchBlack)
 
-            val windowSizeClass = calculateWindowSizeClass(this)
-            val calculatorViewModel: CalculatorViewModel = viewModel(
-                factory = CalculatorViewModel.Factory
-            )
-            val state by calculatorViewModel.uiState.collectAsStateWithLifecycle()
-
-            CalculatorTheme(themeMode = themeMode) {
-                CalculatorScreen(
-                    state = state,
-                    windowSizeClass = windowSizeClass,
-                    themeMode = themeMode,
-                    onThemeModeChange = { selected ->
-                        themeMode = selected
-                        prefs.edit().putString(KEY_THEME_MODE, selected.name).apply()
-                    },
-                    onAction = calculatorViewModel::onAction
-                )
+            // Stay empty (just the window background) until the saved settings are known.
+            if (settings != null) {
+                val onUpdateCustomization = remember(store) { { updated: CustomizationSettings -> store.update(updated) } }
+                CalculatorTheme(settings = settings, darkTheme = darkTheme) {
+                    WindowBackgroundEffect(window = window, pitchBlack = pitchBlack)
+                    CalculatorScreen(
+                        settings = settings,
+                        onUpdateCustomization = onUpdateCustomization
+                    )
+                }
             }
         }
     }
 
-    private companion object {
-        const val PREFS_NAME = "calculator_ui_prefs"
-        const val KEY_THEME_MODE = "theme_mode"
+    /** Best guess for the very first frame, using only data that is available without any I/O. */
+    private fun initialWindowColor(cached: CustomizationSettings?): Int {
+        val systemNight =
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val dark = cached?.isDark(systemNight) ?: systemNight
+        return if (dark) AndroidColor.BLACK else AndroidColor.WHITE
+    }
+
+    /** Evaluates one expression off the main thread so π, e, ln 10 and the JIT are ready before the first key press. */
+    private fun warmUpMathEngine() {
+        thread(name = "engine-warmup", isDaemon = true) {
+            CalculatorEngine().evaluate("sin(1)+ln(2)+atan(3)+e^2")
+        }
+    }
+}
+
+/** Re-applies edge-to-edge whenever the resolved theme changes, so bar icons and scrims never go stale. */
+@Composable
+private fun SystemBarsEffect(activity: ComponentActivity, darkTheme: Boolean, pitchBlack: Boolean) {
+    DisposableEffect(activity, darkTheme, pitchBlack) {
+        val statusBar = if (pitchBlack) {
+            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        } else {
+            SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT) { darkTheme }
+        }
+        val navigationBar = if (pitchBlack) {
+            SystemBarStyle.dark(AndroidColor.BLACK)           // also black in 3-button navigation
+        } else {
+            SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT) { darkTheme }
+        }
+        activity.enableEdgeToEdge(statusBarStyle = statusBar, navigationBarStyle = navigationBar)
+        onDispose { }
+    }
+}
+
+/** Keeps the window itself (overscroll, transitions, rotation) the same colour as the themed UI. */
+@Composable
+private fun WindowBackgroundEffect(window: Window, pitchBlack: Boolean) {
+    val background = if (pitchBlack) Color.Black else MaterialTheme.colorScheme.background
+    LaunchedEffect(window, background) {
+        window.setBackgroundDrawable(ColorDrawable(background.toArgb()))
     }
 }

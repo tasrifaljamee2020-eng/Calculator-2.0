@@ -49,7 +49,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -74,6 +73,7 @@ import com.tasri.calculator.CalculatorAction
 import com.tasri.calculator.CalculatorUiState
 import com.tasri.calculator.HistoryEntry
 import com.tasri.calculator.ui.theme.calculatorColors
+import com.tasri.calculator.ui.theme.calculatorTextConfig
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -86,11 +86,12 @@ fun CalculatorDisplaySection(
     onToggleHistory: () -> Unit,
     onSetHistoryOpen: (Boolean) -> Unit,
     onAction: (CalculatorAction) -> Unit,
-    onOpenThemeDialog: () -> Unit,
+    onOpenCustomize: () -> Unit,
     onOpenAboutDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.calculatorColors
+    val textConfig = MaterialTheme.calculatorTextConfig
     val density = LocalDensity.current
     val swipeThresholdPx = with(density) { 28.dp.toPx() }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -139,9 +140,9 @@ fun CalculatorDisplaySection(
                     menuExpanded = false
                     onAction(CalculatorAction.ClearHistory)
                 },
-                onOpenThemeDialog = {
+                onOpenCustomize = {
                     menuExpanded = false
-                    onOpenThemeDialog()
+                    onOpenCustomize()
                 },
                 onOpenAboutDialog = {
                     menuExpanded = false
@@ -229,6 +230,7 @@ fun CalculatorDisplaySection(
                     Text(
                         text = state.expression,
                         fontSize = if (isCompactHeight) 18.sp else 24.sp,
+                        fontFamily = textConfig.displayFontFamily,
                         fontWeight = FontWeight.Normal,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -240,7 +242,10 @@ fun CalculatorDisplaySection(
                     Text(
                         text = state.livePreview,
                         fontSize = if (isCompactHeight) 36.sp else 52.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontFamily = textConfig.displayFontFamily,
+                        fontWeight = textConfig.displayFontWeight,
+                        letterSpacing = textConfig.displayLetterSpacing,
+                        fontFeatureSettings = textConfig.numberFeatureSettings,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -273,7 +278,8 @@ fun CalculatorDisplaySection(
                                 text = state.errorMessage,
                                 color = MaterialTheme.colorScheme.error,
                                 fontSize = if (isCompactHeight) 18.sp else 24.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontFamily = textConfig.displayFontFamily,
+                                fontFeatureSettings = textConfig.numberFeatureSettings,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.End
@@ -285,7 +291,10 @@ fun CalculatorDisplaySection(
                                 text = state.livePreview,
                                 color = colors.previewText,
                                 fontSize = if (isCompactHeight) 22.sp else 30.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontFamily = textConfig.displayFontFamily,
+                                fontWeight = textConfig.displayFontWeight,
+                                letterSpacing = textConfig.displayLetterSpacing,
+                                fontFeatureSettings = textConfig.numberFeatureSettings,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.End
@@ -306,7 +315,7 @@ private fun DisplayTopBar(
     onToggleHistory: () -> Unit,
     onMenuExpandedChange: (Boolean) -> Unit,
     onClearHistory: () -> Unit,
-    onOpenThemeDialog: () -> Unit,
+    onOpenCustomize: () -> Unit,
     onOpenAboutDialog: () -> Unit
 ) {
     val colors = MaterialTheme.calculatorColors
@@ -354,16 +363,16 @@ private fun DisplayTopBar(
                 onDismissRequest = { onMenuExpandedChange(false) },
                 shape = RoundedCornerShape(16.dp)
             ) {
+                DropdownMenuItem(
+                    text = { Text("Customize") },
+                    onClick = onOpenCustomize
+                )
                 if (hasHistory) {
                     DropdownMenuItem(
                         text = { Text("Clear history") },
                         onClick = onClearHistory
                     )
                 }
-                DropdownMenuItem(
-                    text = { Text("Choose theme") },
-                    onClick = onOpenThemeDialog
-                )
                 DropdownMenuItem(
                     text = { Text("About") },
                     onClick = onOpenAboutDialog
@@ -379,6 +388,8 @@ private fun HistoryPanel(
     onSelectEntry: (HistoryEntry) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val textConfig = MaterialTheme.calculatorTextConfig
+
     if (history.isEmpty()) {
         Box(
             modifier = modifier.padding(24.dp),
@@ -435,7 +446,8 @@ private fun HistoryPanel(
                     Text(
                         text = entry.expression,
                         fontSize = 20.sp,
-                        fontWeight = FontWeight.Normal,
+                        fontFamily = textConfig.displayFontFamily,
+                        fontFeatureSettings = textConfig.numberFeatureSettings,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -445,7 +457,10 @@ private fun HistoryPanel(
                     Text(
                         text = entry.result,
                         fontSize = 28.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontFamily = textConfig.displayFontFamily,
+                        fontWeight = textConfig.displayFontWeight,
+                        letterSpacing = textConfig.displayLetterSpacing,
+                        fontFeatureSettings = textConfig.numberFeatureSettings,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -467,6 +482,7 @@ private fun InteractiveExpressionText(
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.calculatorColors
+    val textConfig = MaterialTheme.calculatorTextConfig
     val scrollState = rememberScrollState()
     val textMeasurer = rememberTextMeasurer()
     var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -497,14 +513,25 @@ private fun InteractiveExpressionText(
         val availableWidthPx = constraints.maxWidth
         val displayText = expression
 
-        val chosenFontSize = remember(displayText, availableWidthPx, candidateSizes) {
+        val chosenFontSize = remember(
+            displayText,
+            availableWidthPx,
+            candidateSizes,
+            textConfig
+        ) {
             if (displayText.isEmpty()) {
                 candidateSizes.first()
             } else {
                 candidateSizes.firstOrNull { size ->
                     val measured = textMeasurer.measure(
                         text = displayText,
-                        style = TextStyle(fontSize = size, fontWeight = FontWeight.Medium),
+                        style = TextStyle(
+                            fontSize = size,
+                            fontFamily = textConfig.displayFontFamily,
+                            fontWeight = textConfig.displayFontWeight,
+                            letterSpacing = textConfig.displayLetterSpacing,
+                            fontFeatureSettings = textConfig.numberFeatureSettings
+                        ),
                         maxLines = 1
                     )
                     measured.size.width <= availableWidthPx
@@ -546,7 +573,10 @@ private fun InteractiveExpressionText(
                 Text(
                     text = displayText,
                     fontSize = chosenFontSize,
-                    fontWeight = FontWeight.Medium,
+                    fontFamily = textConfig.displayFontFamily,
+                    fontWeight = textConfig.displayFontWeight,
+                    letterSpacing = textConfig.displayLetterSpacing,
+                    fontFeatureSettings = textConfig.numberFeatureSettings,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     softWrap = false,

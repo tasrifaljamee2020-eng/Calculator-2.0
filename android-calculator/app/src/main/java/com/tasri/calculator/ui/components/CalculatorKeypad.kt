@@ -54,7 +54,9 @@ import androidx.compose.ui.unit.sp
 import com.tasri.calculator.AngleMode
 import com.tasri.calculator.CalculatorAction
 import com.tasri.calculator.CalculatorUiState
+import com.tasri.calculator.KeyShape
 import com.tasri.calculator.ui.theme.calculatorColors
+import com.tasri.calculator.ui.theme.calculatorTextConfig
 
 private enum class KeyStyle {
     DIGIT,
@@ -215,15 +217,19 @@ private val BASIC_ROWS: List<List<CalcKeySpec>> = listOf(
 @Composable
 fun PortraitKeypad(
     state: CalculatorUiState,
+    keyShape: KeyShape,
+    isWidePortrait: Boolean,
     onAction: (CalculatorAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val expanded = state.isScientificExpanded
     val sciRows = remember(state.isInverse, state.angleMode) { scientificRows(state) }
-    val rowGap = 6.dp
-    val colGap = 6.dp
-    val restingRadius = 28.dp
-    val pressedRadius = 14.dp
+    val rowGap = when {
+        expanded -> 6.dp
+        isWidePortrait -> 10.dp
+        else -> 6.dp
+    }
+    val colGap = if (isWidePortrait) 10.dp else 6.dp
 
     Column(
         modifier = modifier.fillMaxSize(),
@@ -255,7 +261,7 @@ fun PortraitKeypad(
         ) {
             Column(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(rowGap)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 for (row in sciRows) {
                     Row(
@@ -268,10 +274,9 @@ fun PortraitKeypad(
                             ExpressiveCalcKey(
                                 spec = spec,
                                 state = state,
+                                keyShape = keyShape,
                                 onAction = onAction,
-                                fontSize = 18.sp,
-                                restingCornerRadius = restingRadius,
-                                pressedCornerRadius = pressedRadius,
+                                fontSize = if (isWidePortrait) 21.sp else 18.sp,
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
@@ -296,19 +301,19 @@ fun PortraitKeypad(
                     horizontalArrangement = Arrangement.spacedBy(colGap)
                 ) {
                     for (spec in row) {
-                        val fontSize = when {
-                            spec.label == "AC" -> if (expanded) 22.sp else 26.sp
-                            spec.style == KeyStyle.OPERATOR || spec.style == KeyStyle.EQUALS ->
-                                if (expanded) 24.sp else 30.sp
-                            else -> if (expanded) 24.sp else 30.sp
+                        val baseSize = when {
+                            isWidePortrait && expanded -> 26.sp
+                            isWidePortrait -> 34.sp
+                            expanded -> 24.sp
+                            else -> 30.sp
                         }
+                        val fontSize = if (spec.label == "AC") baseSize * 0.86f else baseSize
                         ExpressiveCalcKey(
                             spec = spec,
                             state = state,
+                            keyShape = keyShape,
                             onAction = onAction,
                             fontSize = fontSize,
-                            restingCornerRadius = restingRadius,
-                            pressedCornerRadius = pressedRadius,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -323,11 +328,13 @@ fun PortraitKeypad(
 @Composable
 fun CompactLandscapeKeypad(
     state: CalculatorUiState,
+    keyShape: KeyShape,
     onAction: (CalculatorAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
     DualPaneKeypad(
         state = state,
+        keyShape = keyShape,
         onAction = onAction,
         sciWeight = 0.43f,
         basicWeight = 0.57f,
@@ -341,11 +348,13 @@ fun CompactLandscapeKeypad(
 @Composable
 fun TabletDualKeypad(
     state: CalculatorUiState,
+    keyShape: KeyShape,
     onAction: (CalculatorAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
     DualPaneKeypad(
         state = state,
+        keyShape = keyShape,
         onAction = onAction,
         sciWeight = 0.42f,
         basicWeight = 0.58f,
@@ -359,6 +368,7 @@ fun TabletDualKeypad(
 @Composable
 private fun DualPaneKeypad(
     state: CalculatorUiState,
+    keyShape: KeyShape,
     onAction: (CalculatorAction) -> Unit,
     sciWeight: Float,
     basicWeight: Float,
@@ -368,8 +378,6 @@ private fun DualPaneKeypad(
     modifier: Modifier = Modifier
 ) {
     val sciRows = remember(state.isInverse, state.angleMode) { scientificRows(state) }
-    val restingRadius = 28.dp
-    val pressedRadius = 14.dp
 
     Row(
         modifier = modifier.fillMaxSize(),
@@ -392,10 +400,9 @@ private fun DualPaneKeypad(
                         ExpressiveCalcKey(
                             spec = spec,
                             state = state,
+                            keyShape = keyShape,
                             onAction = onAction,
                             fontSize = sciFontSize,
-                            restingCornerRadius = restingRadius,
-                            pressedCornerRadius = pressedRadius,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -422,10 +429,9 @@ private fun DualPaneKeypad(
                         ExpressiveCalcKey(
                             spec = spec,
                             state = state,
+                            keyShape = keyShape,
                             onAction = onAction,
                             fontSize = if (spec.label == "AC") basicFontSize * 0.85f else basicFontSize,
-                            restingCornerRadius = restingRadius,
-                            pressedCornerRadius = pressedRadius,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -484,19 +490,25 @@ private fun ScientificTogglePill(
 private fun ExpressiveCalcKey(
     spec: CalcKeySpec,
     state: CalculatorUiState,
+    keyShape: KeyShape,
     onAction: (CalculatorAction) -> Unit,
     fontSize: TextUnit,
-    restingCornerRadius: Dp,
-    pressedCornerRadius: Dp,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.calculatorColors
+    val textConfig = MaterialTheme.calculatorTextConfig
     val haptic = LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
+    val targetCorner = if (isPressed) {
+        keyShape.pressedRadiusDp.dp
+    } else {
+        keyShape.restingRadiusDp.dp
+    }
+
     val cornerRadius by animateDpAsState(
-        targetValue = if (isPressed) pressedCornerRadius else restingCornerRadius,
+        targetValue = targetCorner,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -552,7 +564,9 @@ private fun ExpressiveCalcKey(
                 Text(
                     text = spec.label,
                     fontSize = fontSize,
-                    fontWeight = FontWeight.Medium,
+                    fontFamily = textConfig.keyFontFamily,
+                    fontWeight = FontWeight.Normal,
+                    fontFeatureSettings = textConfig.numberFeatureSettings,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Clip
