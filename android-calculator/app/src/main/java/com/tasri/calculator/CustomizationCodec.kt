@@ -3,7 +3,12 @@ package com.tasri.calculator
 /**
  * Pure (Android-free) mapping between [CustomizationSettings] and flat string key/values, so that it can
  * be unit-tested on the JVM. Decoding never throws: a missing, renamed or corrupted value falls back to
- * the default for that one field and leaves the others intact.
+ * the default for that one field and leaves the others intact. Numbers are clamped to [GlassLimits] both
+ * when encoding (nothing out of range is ever persisted) and when decoding (a hand-edited or damaged file
+ * cannot produce an unsafe blur radius or NaN opacity).
+ *
+ * [encode] always returns **every** key (an absent font name is stored as an empty string): the store only
+ * writes the keys it is given, so omitting a key would leave an old value behind on disk.
  */
 object CustomizationCodec {
 
@@ -14,26 +19,69 @@ object CustomizationCodec {
     const val KEY_TABULAR_NUMBERS = "tabular_numbers"
     const val KEY_ULTRA_LIGHT_MODE = "ultra_light_mode"
 
-    fun encode(settings: CustomizationSettings): Map<String, String> = mapOf(
-        KEY_THEME_MODE to settings.themeMode.name,
-        KEY_KEY_SHAPE to settings.keyShape.name,
-        KEY_COLOR_PALETTE to settings.colorPalette.name,
-        KEY_FONT_CHOICE to settings.fontChoice.name,
-        KEY_TABULAR_NUMBERS to settings.isTabularNumbers.toString(),
-        KEY_ULTRA_LIGHT_MODE to settings.isUltraLightMode.toString()
-    )
+    const val KEY_STYLE_PRESET = "style_preset"
+    const val KEY_GLASS_ENABLED = "glass_enabled"
+    const val KEY_GLASS_BLUR_RADIUS = "glass_blur_radius"
+    const val KEY_GLASS_VIBRANCY = "glass_vibrancy"
+    const val KEY_GLASS_OPACITY = "glass_opacity"
+    const val KEY_BACKDROP_DIM = "backdrop_dim"
+    const val KEY_HAS_CUSTOM_WALLPAPER = "has_custom_wallpaper"
+    const val KEY_WALLPAPER_VERSION = "wallpaper_version"
+    const val KEY_CUSTOM_FONT_NAME = "custom_font_name"
+    const val KEY_CUSTOM_FONT_VERSION = "custom_font_version"
+    const val KEY_CUSTOM_FONT_SCOPE = "custom_font_scope"
+
+    fun encode(settings: CustomizationSettings): Map<String, String> {
+        val s = settings.withSafeRanges()
+        return mapOf(
+            KEY_THEME_MODE to s.themeMode.name,
+            KEY_KEY_SHAPE to s.keyShape.name,
+            KEY_COLOR_PALETTE to s.colorPalette.name,
+            KEY_FONT_CHOICE to s.fontChoice.name,
+            KEY_TABULAR_NUMBERS to s.isTabularNumbers.toString(),
+            KEY_ULTRA_LIGHT_MODE to s.isUltraLightMode.toString(),
+            KEY_STYLE_PRESET to s.stylePreset.name,
+            KEY_GLASS_ENABLED to s.isGlassEnabled.toString(),
+            KEY_GLASS_BLUR_RADIUS to s.glassBlurRadius.toString(),
+            KEY_GLASS_VIBRANCY to s.glassVibrancy.toString(),
+            KEY_GLASS_OPACITY to s.glassOpacity.toString(),
+            KEY_BACKDROP_DIM to s.backdropDim.toString(),
+            KEY_HAS_CUSTOM_WALLPAPER to s.hasCustomWallpaper.toString(),
+            KEY_WALLPAPER_VERSION to s.wallpaperVersion.toString(),
+            KEY_CUSTOM_FONT_NAME to (s.customFontName ?: ""),
+            KEY_CUSTOM_FONT_VERSION to s.customFontVersion.toString(),
+            KEY_CUSTOM_FONT_SCOPE to s.customFontScope.name
+        )
+    }
 
     fun decode(read: (key: String) -> String?): CustomizationSettings {
         val d = CustomizationSettings.Default
-        return CustomizationSettings(
+        val decoded = CustomizationSettings(
             themeMode = enumOrDefault(read(KEY_THEME_MODE), d.themeMode),
             keyShape = enumOrDefault(read(KEY_KEY_SHAPE), d.keyShape),
             colorPalette = enumOrDefault(read(KEY_COLOR_PALETTE), d.colorPalette),
             fontChoice = enumOrDefault(read(KEY_FONT_CHOICE), d.fontChoice),
             isTabularNumbers = read(KEY_TABULAR_NUMBERS)?.toBooleanStrictOrNull() ?: d.isTabularNumbers,
-            isUltraLightMode = read(KEY_ULTRA_LIGHT_MODE)?.toBooleanStrictOrNull() ?: d.isUltraLightMode
+            isUltraLightMode = read(KEY_ULTRA_LIGHT_MODE)?.toBooleanStrictOrNull() ?: d.isUltraLightMode,
+
+            stylePreset = enumOrDefault(read(KEY_STYLE_PRESET), d.stylePreset),
+            isGlassEnabled = read(KEY_GLASS_ENABLED)?.toBooleanStrictOrNull() ?: d.isGlassEnabled,
+            glassBlurRadius = float(read(KEY_GLASS_BLUR_RADIUS), GlassLimits.BLUR_RADIUS, d.glassBlurRadius),
+            glassVibrancy = float(read(KEY_GLASS_VIBRANCY), GlassLimits.VIBRANCY, d.glassVibrancy),
+            glassOpacity = float(read(KEY_GLASS_OPACITY), GlassLimits.OPACITY, d.glassOpacity),
+            backdropDim = float(read(KEY_BACKDROP_DIM), GlassLimits.BACKDROP_DIM, d.backdropDim),
+            hasCustomWallpaper = read(KEY_HAS_CUSTOM_WALLPAPER)?.toBooleanStrictOrNull() ?: d.hasCustomWallpaper,
+            wallpaperVersion = (read(KEY_WALLPAPER_VERSION)?.toLongOrNull() ?: d.wallpaperVersion).coerceAtLeast(0L),
+            customFontName = GlassLimits.cleanFontName(read(KEY_CUSTOM_FONT_NAME)),
+            customFontVersion = (read(KEY_CUSTOM_FONT_VERSION)?.toLongOrNull() ?: d.customFontVersion).coerceAtLeast(0L),
+            customFontScope = enumOrDefault(read(KEY_CUSTOM_FONT_SCOPE), d.customFontScope)
         )
+        // Settings written before presets existed have no "style_preset": label them honestly.
+        return if (read(KEY_STYLE_PRESET) == null) decoded.copy(stylePreset = decoded.detectPreset()) else decoded
     }
+
+    private fun float(text: String?, range: ClosedFloatingPointRange<Float>, default: Float): Float =
+        GlassLimits.clamp(text?.toFloatOrNull() ?: default, range, default)
 
     private inline fun <reified E : Enum<E>> enumOrDefault(name: String?, default: E): E =
         enumValues<E>().firstOrNull { it.name == name } ?: default

@@ -30,14 +30,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -45,6 +61,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +72,16 @@ import com.tasri.calculator.CalculatorUiState
 import com.tasri.calculator.KeyShape
 import com.tasri.calculator.ui.theme.calculatorColors
 import com.tasri.calculator.ui.theme.calculatorTextConfig
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+@Immutable
+data class GlassBackdropState(
+    val frostedBitmap: ImageBitmap,
+    val rootOrigin: Offset,
+    val rootSize: IntSize,
+    val glassOpacity: Float
+)
 
 private enum class KeyStyle {
     DIGIT,
@@ -217,6 +245,7 @@ fun PortraitKeypad(
     keyShape: KeyShape,
     isWidePortrait: Boolean,
     isUltraLightMode: Boolean,
+    glassBackdrop: GlassBackdropState?,
     onAction: (CalculatorAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -248,6 +277,7 @@ fun PortraitKeypad(
                     keyShape = keyShape,
                     isWidePortrait = isWidePortrait,
                     isUltraLightMode = true,
+                    glassBackdrop = null,
                     colGap = colGap,
                     onAction = onAction,
                     modifier = Modifier
@@ -280,6 +310,7 @@ fun PortraitKeypad(
                     keyShape = keyShape,
                     isWidePortrait = isWidePortrait,
                     isUltraLightMode = false,
+                    glassBackdrop = glassBackdrop,
                     colGap = colGap,
                     onAction = onAction,
                     modifier = Modifier.fillMaxSize()
@@ -313,6 +344,7 @@ fun PortraitKeypad(
                             state = state,
                             keyShape = keyShape,
                             isUltraLightMode = isUltraLightMode,
+                            glassBackdrop = glassBackdrop,
                             onAction = onAction,
                             fontSize = fontSize,
                             modifier = Modifier
@@ -333,6 +365,7 @@ private fun ScientificRowsGrid(
     keyShape: KeyShape,
     isWidePortrait: Boolean,
     isUltraLightMode: Boolean,
+    glassBackdrop: GlassBackdropState?,
     colGap: Dp,
     onAction: (CalculatorAction) -> Unit,
     modifier: Modifier = Modifier
@@ -354,6 +387,7 @@ private fun ScientificRowsGrid(
                         state = state,
                         keyShape = keyShape,
                         isUltraLightMode = isUltraLightMode,
+                        glassBackdrop = glassBackdrop,
                         onAction = onAction,
                         fontSize = if (isWidePortrait) 21.sp else 18.sp,
                         modifier = Modifier
@@ -371,6 +405,7 @@ fun CompactLandscapeKeypad(
     state: CalculatorUiState,
     keyShape: KeyShape,
     isUltraLightMode: Boolean,
+    glassBackdrop: GlassBackdropState?,
     onAction: (CalculatorAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -378,6 +413,7 @@ fun CompactLandscapeKeypad(
         state = state,
         keyShape = keyShape,
         isUltraLightMode = isUltraLightMode,
+        glassBackdrop = glassBackdrop,
         onAction = onAction,
         sciWeight = 0.43f,
         basicWeight = 0.57f,
@@ -393,6 +429,7 @@ fun TabletDualKeypad(
     state: CalculatorUiState,
     keyShape: KeyShape,
     isUltraLightMode: Boolean,
+    glassBackdrop: GlassBackdropState?,
     onAction: (CalculatorAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -400,6 +437,7 @@ fun TabletDualKeypad(
         state = state,
         keyShape = keyShape,
         isUltraLightMode = isUltraLightMode,
+        glassBackdrop = glassBackdrop,
         onAction = onAction,
         sciWeight = 0.42f,
         basicWeight = 0.58f,
@@ -415,6 +453,7 @@ private fun DualPaneKeypad(
     state: CalculatorUiState,
     keyShape: KeyShape,
     isUltraLightMode: Boolean,
+    glassBackdrop: GlassBackdropState?,
     onAction: (CalculatorAction) -> Unit,
     sciWeight: Float,
     basicWeight: Float,
@@ -448,6 +487,7 @@ private fun DualPaneKeypad(
                             state = state,
                             keyShape = keyShape,
                             isUltraLightMode = isUltraLightMode,
+                            glassBackdrop = glassBackdrop,
                             onAction = onAction,
                             fontSize = sciFontSize,
                             modifier = Modifier
@@ -478,6 +518,7 @@ private fun DualPaneKeypad(
                             state = state,
                             keyShape = keyShape,
                             isUltraLightMode = isUltraLightMode,
+                            glassBackdrop = glassBackdrop,
                             onAction = onAction,
                             fontSize = if (spec.label == "AC") basicFontSize * 0.85f else basicFontSize,
                             modifier = Modifier
@@ -557,6 +598,7 @@ private fun ExpressiveCalcKey(
     state: CalculatorUiState,
     keyShape: KeyShape,
     isUltraLightMode: Boolean,
+    glassBackdrop: GlassBackdropState?,
     onAction: (CalculatorAction) -> Unit,
     fontSize: TextUnit,
     modifier: Modifier = Modifier
@@ -569,9 +611,15 @@ private fun ExpressiveCalcKey(
         KeyStyle.DIGIT -> colors.digitContainer to colors.digitContent
         KeyStyle.OPERATOR -> colors.operatorContainer to colors.operatorContent
         KeyStyle.SCIENTIFIC -> colors.scientificContainer to colors.scientificContent
-        KeyStyle.SCIENTIFIC_ACTIVE -> colors.operatorContainer to colors.operatorContent
+        KeyStyle.SCIENTIFIC_ACTIVE -> colors.clearContainer to colors.clearContent
         KeyStyle.CLEAR -> colors.clearContainer to colors.clearContent
         KeyStyle.EQUALS -> colors.equalsContainer to colors.equalsContent
+    }
+
+    val keyFontFamily = if (spec.style == KeyStyle.DIGIT) {
+        textConfig.digitFontFamily
+    } else {
+        textConfig.keyFontFamily
     }
 
     val keyContent: @Composable () -> Unit = {
@@ -589,7 +637,7 @@ private fun ExpressiveCalcKey(
                 Text(
                     text = spec.label,
                     fontSize = fontSize,
-                    fontFamily = textConfig.keyFontFamily,
+                    fontFamily = keyFontFamily,
                     fontWeight = FontWeight.Normal,
                     style = TextStyle(fontFeatureSettings = textConfig.numberFeatureSettings),
                     maxLines = 1,
@@ -615,6 +663,8 @@ private fun ExpressiveCalcKey(
     } else {
         val interactionSource = remember { MutableInteractionSource() }
         val isPressed by interactionSource.collectIsPressedAsState()
+        var keyTopLeft by remember { mutableStateOf(Offset.Zero) }
+        val clipShapePath = remember { Path() }
 
         val targetCorner = if (isPressed) {
             keyShape.pressedRadiusDp.dp
@@ -640,13 +690,95 @@ private fun ExpressiveCalcKey(
             label = "keyPressScale"
         )
 
+        val keyShapeInstance = RoundedCornerShape(cornerRadius)
+        val useGlass = glassBackdrop != null
+        val surfaceColor = if (useGlass) Color.Transparent else containerColor
+
+        val glassModifier = if (useGlass && glassBackdrop != null) {
+            val opacity = glassBackdrop.glassOpacity.coerceIn(0f, 1f)
+            val tintAlpha = when (spec.style) {
+                KeyStyle.DIGIT -> opacity
+                KeyStyle.OPERATOR, KeyStyle.SCIENTIFIC -> (opacity + 0.12f).coerceAtMost(1f)
+                KeyStyle.SCIENTIFIC_ACTIVE -> (opacity + 0.30f).coerceAtMost(1f)
+                KeyStyle.CLEAR, KeyStyle.EQUALS -> (opacity + 0.42f).coerceAtMost(1f)
+            }
+            val tintColor = containerColor.copy(alpha = tintAlpha)
+
+            Modifier
+                .onGloballyPositioned { coords ->
+                    keyTopLeft = coords.positionInRoot()
+                }
+                .drawWithContent {
+                    val outline = keyShapeInstance.createOutline(size, layoutDirection, this)
+                    clipShapePath.reset()
+                    clipShapePath.addOutline(outline)
+
+                    val maxRadiusPx = minOf(size.width, size.height) / 2f
+                    val clampedRadiusPx = cornerRadius.toPx().coerceIn(0f, maxRadiusPx)
+
+                    clipPath(clipShapePath) {
+                        val bw = glassBackdrop.frostedBitmap.width.toFloat()
+                        val bh = glassBackdrop.frostedBitmap.height.toFloat()
+                        val rw = glassBackdrop.rootSize.width.toFloat()
+                        val rh = glassBackdrop.rootSize.height.toFloat()
+                        if (bw > 0f && bh > 0f && rw > 0f && rh > 0f) {
+                            val cropScale = max(rw / bw, rh / bh)
+                            val dstW = bw * cropScale
+                            val dstH = bh * cropScale
+                            val cropOffsetX = (rw - dstW) / 2f
+                            val cropOffsetY = (rh - dstH) / 2f
+                            val relX = keyTopLeft.x - glassBackdrop.rootOrigin.x
+                            val relY = keyTopLeft.y - glassBackdrop.rootOrigin.y
+                            drawImage(
+                                image = glassBackdrop.frostedBitmap,
+                                dstOffset = IntOffset(
+                                    (cropOffsetX - relX).roundToInt(),
+                                    (cropOffsetY - relY).roundToInt()
+                                ),
+                                dstSize = IntSize(dstW.roundToInt(), dstH.roundToInt()),
+                                filterQuality = FilterQuality.Low
+                            )
+                        }
+                        drawRect(color = tintColor)
+                    }
+
+                    val strokePx = 0.85.dp.toPx()
+                    val inset = strokePx / 2f
+                    val rimBrush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.42f),
+                            Color.White.copy(alpha = 0.08f)
+                        ),
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height)
+                    )
+                    drawRoundRect(
+                        brush = rimBrush,
+                        topLeft = Offset(inset, inset),
+                        size = Size(
+                            (size.width - strokePx).coerceAtLeast(0f),
+                            (size.height - strokePx).coerceAtLeast(0f)
+                        ),
+                        cornerRadius = CornerRadius(
+                            (clampedRadiusPx - inset).coerceAtLeast(0f),
+                            (clampedRadiusPx - inset).coerceAtLeast(0f)
+                        ),
+                        style = Stroke(width = strokePx)
+                    )
+
+                    drawContent()
+                }
+        } else {
+            Modifier
+        }
+
         Surface(
             onClick = {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onAction(spec.onClick(state))
             },
-            shape = RoundedCornerShape(cornerRadius),
-            color = containerColor,
+            shape = keyShapeInstance,
+            color = surfaceColor,
             contentColor = contentColor,
             interactionSource = interactionSource,
             modifier = modifier
@@ -654,6 +786,7 @@ private fun ExpressiveCalcKey(
                     scaleX = scale
                     scaleY = scale
                 }
+                .then(glassModifier)
                 .semantics { contentDescription = spec.contentDescription },
             content = keyContent
         )

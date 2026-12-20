@@ -1,5 +1,7 @@
 package com.tasri.calculator.ui.components
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,32 +23,62 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SecondaryTabRow
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tasri.calculator.ColorPalette
+import com.tasri.calculator.CustomFontScope
 import com.tasri.calculator.CustomizationSettings
 import com.tasri.calculator.FontChoice
+import com.tasri.calculator.GlassLimits
 import com.tasri.calculator.KeyShape
+import com.tasri.calculator.StylePreset
 import com.tasri.calculator.ThemeMode
 import com.tasri.calculator.forcesDark
+import com.tasri.calculator.media.CustomFontManager
+import com.tasri.calculator.media.GlassBackdropEngine
+import com.tasri.calculator.media.ImportFontResult
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private val SHEET_TABS = listOf(
+    "Presets & Glass",
+    "Colors & Keys",
+    "Fonts & Speed"
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CustomizationSheet(
     settings: CustomizationSettings,
@@ -54,22 +86,87 @@ fun CustomizationSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
+
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var wallpaperStatus by remember { mutableStateOf<String?>(null) }
+    var fontError by remember { mutableStateOf<String?>(null) }
+    var fontHint by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(selectedTab) {
+        scrollState.scrollTo(0)
+    }
+
+    fun updateManual(transform: (CustomizationSettings) -> CustomizationSettings) {
+        val next = transform(settings).withSafeRanges()
+        onUpdateSettings(next.copy(stylePreset = next.detectPreset()))
+    }
+
+    val wallpaperPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = GlassBackdropEngine.importWallpaper(context, uri)
+            if (ok) {
+                wallpaperStatus = null
+                updateManual {
+                    it.copy(
+                        hasCustomWallpaper = true,
+                        isGlassEnabled = true,
+                        wallpaperVersion = System.currentTimeMillis()
+                    )
+                }
+            } else {
+                wallpaperStatus = "Could not load that image. Try a JPEG, PNG, or WebP file."
+            }
+        }
+    }
+
+    val fontPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                CustomFontManager.importFont(context, uri)
+            }
+            when (result) {
+                is ImportFontResult.Success -> {
+                    fontError = null
+                    fontHint = if (result.supportsMathSymbols) {
+                        null
+                    } else {
+                        "Missing math symbols (\u00F7 \u00D7 \u2212 \u221A \u03C0) will use the system font."
+                    }
+                    updateManual {
+                        it.copy(
+                            customFontName = result.displayName,
+                            customFontVersion = System.currentTimeMillis()
+                        )
+                    }
+                }
+                is ImportFontResult.Error -> {
+                    fontError = result.reason
+                    fontHint = null
+                }
+            }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Pinned header
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -78,294 +175,612 @@ fun CustomizationSheet(
                     style = MaterialTheme.typography.headlineSmall
                 )
                 TextButton(
-                    onClick = { onUpdateSettings(CustomizationSettings.Default) },
+                    onClick = {
+                        wallpaperStatus = null
+                        fontError = null
+                        fontHint = null
+                        onUpdateSettings(CustomizationSettings.Default)
+                    },
                     enabled = settings != CustomizationSettings.Default
                 ) {
                     Text("Reset")
                 }
             }
 
-            // 1. Theme mode
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Theme",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                if (settings.colorPalette.forcesDark) {
-                    Text(
-                        text = "${settings.colorPalette.label} forces Dark theme",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+            Spacer(modifier = Modifier.height(6.dp))
+
+            // Pinned category tabs
+            SecondaryTabRow(
+                selectedTabIndex = selectedTab,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                SHEET_TABS.forEachIndexed { index, title ->
+                    Tab(
+                        selected = selectedTab == index,
+                        onClick = { selectedTab = index },
+                        text = {
+                            Text(
+                                text = title,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    for (mode in ThemeMode.entries) {
-                        FilterChip(
-                            selected = settings.themeMode == mode,
-                            enabled = !settings.colorPalette.forcesDark,
-                            onClick = {
-                                onUpdateSettings(settings.copy(themeMode = mode))
-                            },
-                            label = {
-                                Text(
-                                    text = when (mode) {
-                                        ThemeMode.SYSTEM -> "System"
-                                        ThemeMode.LIGHT -> "Light"
-                                        ThemeMode.DARK -> "Dark"
-                                    }
-                                )
-                            },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            // 2. Color palette
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Color palette",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    for (palette in ColorPalette.entries) {
-                        val selected = settings.colorPalette == palette
-                        val (dotPrimary, dotAccent) = palettePreviewColors(palette)
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            },
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .border(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant
-                                    },
-                                    shape = RoundedCornerShape(14.dp)
-                                )
-                                .clickable {
-                                    onUpdateSettings(settings.copy(colorPalette = palette))
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(16.dp)
-                                            .clip(CircleShape)
-                                            .background(dotPrimary)
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .size(16.dp)
-                                            .clip(CircleShape)
-                                            .background(dotAccent)
-                                    )
-                                }
-                                Text(
-                                    text = palette.label,
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            // 3. Key shape
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Key shape",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    for (shape in KeyShape.entries) {
-                        val selected = settings.keyShape == shape
-                        val previewCorner = (shape.restingRadiusDp / 2).coerceAtMost(14).dp
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .border(
-                                    width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.outlineVariant
-                                    },
-                                    shape = RoundedCornerShape(14.dp)
-                                )
-                                .clickable {
-                                    onUpdateSettings(settings.copy(keyShape = shape))
-                                }
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .clip(RoundedCornerShape(previewCorner))
-                                        .background(MaterialTheme.colorScheme.primary)
-                                )
-                                Text(
-                                    text = shape.label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            // 4. Font style
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Font style",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    for (font in FontChoice.entries) {
-                        val previewFamily = when (font) {
-                            FontChoice.GEOMETRIC -> FontFamily.SansSerif
-                            FontChoice.CLEAN -> FontFamily.Default
-                            FontChoice.MONOSPACE, FontChoice.RETRO_LCD -> FontFamily.Monospace
-                        }
-                        FilterChip(
-                            selected = settings.fontChoice == font,
-                            onClick = {
-                                onUpdateSettings(settings.copy(fontChoice = font))
-                            },
-                            label = {
-                                Text(
-                                    text = font.label,
-                                    fontFamily = previewFamily,
-                                    fontWeight = if (font == FontChoice.RETRO_LCD) {
-                                        FontWeight.SemiBold
-                                    } else {
-                                        FontWeight.Normal
-                                    },
-                                    letterSpacing = if (font == FontChoice.RETRO_LCD) 0.8.sp else 0.sp
-                                )
-                            }
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            // 5. Tabular numbers toggle
-            Row(
+            // Scrollable active tab content
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable {
-                        onUpdateSettings(
-                            settings.copy(isTabularNumbers = !settings.isTabularNumbers)
-                        )
-                    }
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                    .padding(bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Tabular numbers",
-                        style = MaterialTheme.typography.titleSmall
+                when (selectedTab) {
+                    0 -> PresetsAndGlassTab(
+                        settings = settings,
+                        wallpaperStatus = wallpaperStatus,
+                        onApplyPreset = { preset ->
+                            onUpdateSettings(settings.applyPreset(preset).withSafeRanges())
+                        },
+                        onUpdateManual = ::updateManual,
+                        onPickWallpaper = { wallpaperPicker.launch(arrayOf("image/*")) },
+                        onResetWallpaper = {
+                            GlassBackdropEngine.clearWallpaper(context)
+                            wallpaperStatus = null
+                            updateManual {
+                                it.copy(
+                                    hasCustomWallpaper = false,
+                                    wallpaperVersion = System.currentTimeMillis()
+                                )
+                            }
+                        }
                     )
-                    Text(
-                        text = "Keep digits fixed-width so numbers do not shift while typing",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    1 -> ColorsAndKeysTab(
+                        settings = settings,
+                        onUpdateManual = ::updateManual
+                    )
+                    else -> FontsAndSpeedTab(
+                        settings = settings,
+                        fontError = fontError,
+                        fontHint = fontHint,
+                        onUpdateManual = ::updateManual,
+                        onLoadFont = { fontPicker.launch(arrayOf("*/*")) },
+                        onClearFont = {
+                            CustomFontManager.clearCustomFont(context)
+                            fontError = null
+                            fontHint = null
+                            updateManual {
+                                it.copy(
+                                    customFontName = null,
+                                    customFontVersion = System.currentTimeMillis()
+                                )
+                            }
+                        }
                     )
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Switch(
-                    checked = settings.isTabularNumbers,
-                    onCheckedChange = { checked ->
-                        onUpdateSettings(settings.copy(isTabularNumbers = checked))
-                    }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PresetsAndGlassTab(
+    settings: CustomizationSettings,
+    wallpaperStatus: String?,
+    onApplyPreset: (StylePreset) -> Unit,
+    onUpdateManual: ((CustomizationSettings) -> CustomizationSettings) -> Unit,
+    onPickWallpaper: () -> Unit,
+    onResetWallpaper: () -> Unit
+) {
+    val activePreset = remember(settings) { settings.detectPreset() }
+
+    // 1. Style presets
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Style presets",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val primaryPresets = listOf(
+                StylePreset.VIBRANT_GLASS,
+                StylePreset.STOCK_GOOGLE,
+                StylePreset.AMOLED_MINIMAL,
+                StylePreset.RETRO_SHARP
+            )
+            for (preset in primaryPresets) {
+                FilterChip(
+                    selected = activePreset == preset,
+                    onClick = { onApplyPreset(preset) },
+                    label = { Text(preset.label) }
+                )
+            }
+            if (activePreset == StylePreset.CUSTOM) {
+                FilterChip(
+                    selected = true,
+                    onClick = {},
+                    label = { Text(StylePreset.CUSTOM.label) }
+                )
+            }
+        }
+    }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+    // 2. Translucent Glass & Sliders
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable {
+                    onUpdateManual { it.copy(isGlassEnabled = !it.isGlassEnabled) }
+                }
+                .padding(vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Translucent Glass",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Pre-blurred backdrop with tinted glass keys",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(
+                checked = settings.isGlassEnabled,
+                onCheckedChange = { enabled ->
+                    onUpdateManual { it.copy(isGlassEnabled = enabled) }
+                }
+            )
+        }
+
+        if (settings.isGlassEnabled) {
+            if (settings.isUltraLightMode) {
+                Text(
+                    text = "Blur slicing and glass rims are paused while Ultra-Light Mode is on.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            GlassSliderRow(
+                label = "Blur",
+                valueText = "${settings.glassBlurRadius.roundToInt()} px",
+                value = settings.glassBlurRadius,
+                valueRange = GlassLimits.BLUR_RADIUS,
+                onValueChange = { v -> onUpdateManual { it.copy(glassBlurRadius = v) } }
+            )
+            GlassSliderRow(
+                label = "Vibrancy",
+                valueText = "${((settings.glassVibrancy * 10f).roundToInt() / 10f)}\u00D7",
+                value = settings.glassVibrancy,
+                valueRange = GlassLimits.VIBRANCY,
+                onValueChange = { v -> onUpdateManual { it.copy(glassVibrancy = v) } }
+            )
+            GlassSliderRow(
+                label = "Glass opacity",
+                valueText = "${(settings.glassOpacity * 100f).roundToInt()}%",
+                value = settings.glassOpacity,
+                valueRange = GlassLimits.OPACITY,
+                onValueChange = { v -> onUpdateManual { it.copy(glassOpacity = v) } }
+            )
+            GlassSliderRow(
+                label = "Backdrop dim",
+                valueText = "${(settings.backdropDim * 100f).roundToInt()}%",
+                value = settings.backdropDim,
+                valueRange = GlassLimits.BACKDROP_DIM,
+                onValueChange = { v -> onUpdateManual { it.copy(backdropDim = v) } }
+            )
+        }
 
-            // 6. Ultra-Light Mode (Reduce Animations) toggle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable {
-                        onUpdateSettings(
-                            settings.copy(isUltraLightMode = !settings.isUltraLightMode)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilledTonalButton(onClick = onPickWallpaper) {
+                Text("Pick Wallpaper")
+            }
+            if (settings.hasCustomWallpaper) {
+                TextButton(onClick = onResetWallpaper) {
+                    Text("Reset Wallpaper")
+                }
+            }
+        }
+
+        wallpaperStatus?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColorsAndKeysTab(
+    settings: CustomizationSettings,
+    onUpdateManual: ((CustomizationSettings) -> CustomizationSettings) -> Unit
+) {
+    // 1. Theme mode
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Theme",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+        if (settings.colorPalette.forcesDark) {
+            Text(
+                text = "${settings.colorPalette.label} forces Dark theme",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            for (mode in ThemeMode.entries) {
+                FilterChip(
+                    selected = settings.themeMode == mode,
+                    enabled = !settings.colorPalette.forcesDark,
+                    onClick = { onUpdateManual { it.copy(themeMode = mode) } },
+                    label = {
+                        Text(
+                            text = when (mode) {
+                                ThemeMode.SYSTEM -> "System"
+                                ThemeMode.LIGHT -> "Light"
+                                ThemeMode.DARK -> "Dark"
+                            }
+                        )
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+    // 2. Color palette
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Color palette",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            for (palette in ColorPalette.entries) {
+                val selected = settings.colorPalette == palette
+                val (dotPrimary, dotAccent) = palettePreviewColors(palette)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable {
+                            onUpdateManual { it.copy(colorPalette = palette) }
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(dotPrimary)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(CircleShape)
+                                    .background(dotAccent)
+                            )
+                        }
+                        Text(
+                            text = palette.label,
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Ultra-Light Mode (Reduce Animations)",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    Text(
-                        text = "Skip spring morphs, transitions, and cursor blink for instant response",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Switch(
-                    checked = settings.isUltraLightMode,
-                    onCheckedChange = { checked ->
-                        onUpdateSettings(settings.copy(isUltraLightMode = checked))
+            }
+        }
+    }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+    // 3. Key shape
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Key shape",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            for (shape in KeyShape.entries) {
+                val selected = settings.keyShape == shape
+                val previewCorner = (shape.restingRadiusDp / 2).coerceAtMost(14).dp
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .clickable {
+                            onUpdateManual { it.copy(keyShape = shape) }
+                        }
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(previewCorner))
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                        Text(
+                            text = shape.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FontsAndSpeedTab(
+    settings: CustomizationSettings,
+    fontError: String?,
+    fontHint: String?,
+    onUpdateManual: ((CustomizationSettings) -> CustomizationSettings) -> Unit,
+    onLoadFont: () -> Unit,
+    onClearFont: () -> Unit
+) {
+    // 1. Built-in & Custom Fonts
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Font style",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            for (font in FontChoice.entries) {
+                val previewFamily = when (font) {
+                    FontChoice.GEOMETRIC -> FontFamily.SansSerif
+                    FontChoice.CLEAN -> FontFamily.Default
+                    FontChoice.MONOSPACE, FontChoice.RETRO_LCD -> FontFamily.Monospace
+                }
+                FilterChip(
+                    selected = settings.fontChoice == font,
+                    onClick = { onUpdateManual { it.copy(fontChoice = font) } },
+                    label = {
+                        Text(
+                            text = font.label,
+                            fontFamily = previewFamily,
+                            fontWeight = if (font == FontChoice.RETRO_LCD) {
+                                FontWeight.SemiBold
+                            } else {
+                                FontWeight.Normal
+                            },
+                            letterSpacing = if (font == FontChoice.RETRO_LCD) 0.8.sp else 0.sp
+                        )
                     }
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilledTonalButton(onClick = onLoadFont) {
+                Text("Load Font (.ttf/.otf)")
+            }
+            if (settings.hasCustomFont) {
+                TextButton(onClick = onClearFont) {
+                    Text("Clear Font")
+                }
+            }
+        }
+
+        if (settings.hasCustomFont) {
+            Text(
+                text = "Active font: ${settings.customFontName}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                for (fontScope in CustomFontScope.entries) {
+                    FilterChip(
+                        selected = settings.customFontScope == fontScope,
+                        onClick = { onUpdateManual { it.copy(customFontScope = fontScope) } },
+                        label = { Text(fontScope.label) }
+                    )
+                }
+            }
+        }
+
+        fontHint?.let { hint ->
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.tertiary
+            )
+        }
+        fontError?.let { error ->
+            Text(
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+    }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+    // 2. Tabular numbers toggle
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable {
+                onUpdateManual { it.copy(isTabularNumbers = !it.isTabularNumbers) }
+            }
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Tabular numbers",
+                style = MaterialTheme.typography.titleSmall
+            )
+            Text(
+                text = "Keep digits fixed-width so numbers do not shift while typing",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(
+            checked = settings.isTabularNumbers,
+            onCheckedChange = { checked ->
+                onUpdateManual { it.copy(isTabularNumbers = checked) }
+            }
+        )
+    }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+    // 3. Ultra-Light Mode toggle
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable {
+                onUpdateManual { it.copy(isUltraLightMode = !it.isUltraLightMode) }
+            }
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Ultra-Light Mode",
+                style = MaterialTheme.typography.titleSmall
+            )
+            Text(
+                text = "Skip spring morphs, glass blur, transitions, and cursor blink for instant response",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Switch(
+            checked = settings.isUltraLightMode,
+            onCheckedChange = { checked ->
+                onUpdateManual { it.copy(isUltraLightMode = checked) }
+            }
+        )
+    }
+}
+
+@Composable
+private fun GlassSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Slider(
+            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+            onValueChange = onValueChange,
+            valueRange = valueRange
+        )
     }
 }
 
@@ -394,7 +809,7 @@ fun AboutDialog(
         text = {
             Column {
                 Text(
-                    text = "Offline Material 3 Expressive scientific calculator with instant expression evaluation, cursor editing, customizable appearance, and local-only calculation history.",
+                    text = "Offline Material 3 Expressive scientific calculator with instant expression evaluation, cursor editing, vibrant glass themes, custom fonts/wallpapers, and local-only calculation history.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

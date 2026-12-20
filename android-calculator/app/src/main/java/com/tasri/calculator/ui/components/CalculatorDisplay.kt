@@ -84,6 +84,7 @@ fun CalculatorDisplaySection(
     isHistoryOpen: Boolean,
     isCompactHeight: Boolean,
     isUltraLightMode: Boolean,
+    isGlassEnabled: Boolean,
     onToggleHistory: () -> Unit,
     onSetHistoryOpen: (Boolean) -> Unit,
     onAction: (CalculatorAction) -> Unit,
@@ -105,10 +106,17 @@ fun CalculatorDisplaySection(
         copyPasteMenuExpanded = true
     }
 
+    val displayBg = if (isGlassEnabled) Color.Transparent else colors.displayBackground
+    val historyBg = if (isGlassEnabled) {
+        colors.historyBackground.copy(alpha = 0.90f)
+    } else {
+        colors.historyBackground
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.displayBackground)
+            .background(displayBg)
             .pointerInput(isHistoryOpen) {
                 var cumulativeDrag = 0f
                 detectVerticalDragGestures(
@@ -133,7 +141,7 @@ fun CalculatorDisplaySection(
                     if (isHistoryOpen) {
                         Modifier
                             .weight(1f)
-                            .background(colors.historyBackground)
+                            .background(historyBg)
                     } else {
                         Modifier
                     }

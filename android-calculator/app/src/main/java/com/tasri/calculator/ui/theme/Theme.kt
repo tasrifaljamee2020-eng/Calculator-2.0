@@ -15,6 +15,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -25,8 +27,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.tasri.calculator.ColorPalette
+import com.tasri.calculator.CustomFontScope
 import com.tasri.calculator.CustomizationSettings
 import com.tasri.calculator.FontChoice
+import com.tasri.calculator.media.CustomFontManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Immutable
 data class CalculatorColors(
@@ -52,6 +58,7 @@ data class CalculatorTextConfig(
     val displayFontFamily: FontFamily,
     val displayFontWeight: FontWeight,
     val displayLetterSpacing: TextUnit,
+    val digitFontFamily: FontFamily,
     val keyFontFamily: FontFamily,
     val numberFeatureSettings: String
 )
@@ -407,14 +414,17 @@ private fun ColorScheme.toCalculatorColors(): CalculatorColors = CalculatorColor
 
 private fun textConfigFor(
     fontChoice: FontChoice,
-    isTabularNumbers: Boolean
+    isTabularNumbers: Boolean,
+    customFontFamily: FontFamily? = null,
+    customFontScope: CustomFontScope = CustomFontScope.DISPLAY_AND_DIGITS
 ): CalculatorTextConfig {
     val features = if (isTabularNumbers) "tnum" else "pnum"
-    return when (fontChoice) {
+    val base = when (fontChoice) {
         FontChoice.GEOMETRIC -> CalculatorTextConfig(
             displayFontFamily = FontFamily.SansSerif,
             displayFontWeight = FontWeight.Normal,
             displayLetterSpacing = (-0.5).sp,
+            digitFontFamily = FontFamily.SansSerif,
             keyFontFamily = FontFamily.SansSerif,
             numberFeatureSettings = features
         )
@@ -422,6 +432,7 @@ private fun textConfigFor(
             displayFontFamily = FontFamily.Default,
             displayFontWeight = FontWeight.Light,
             displayLetterSpacing = 0.sp,
+            digitFontFamily = FontFamily.Default,
             keyFontFamily = FontFamily.Default,
             numberFeatureSettings = features
         )
@@ -429,6 +440,7 @@ private fun textConfigFor(
             displayFontFamily = FontFamily.Monospace,
             displayFontWeight = FontWeight.Normal,
             displayLetterSpacing = (-0.5).sp,
+            digitFontFamily = FontFamily.Monospace,
             keyFontFamily = FontFamily.Monospace,
             numberFeatureSettings = features
         )
@@ -436,8 +448,32 @@ private fun textConfigFor(
             displayFontFamily = FontFamily.Monospace,
             displayFontWeight = FontWeight.SemiBold,
             displayLetterSpacing = 1.4.sp,
+            digitFontFamily = FontFamily.Monospace,
             keyFontFamily = FontFamily.Monospace,
             numberFeatureSettings = features
+        )
+    }
+
+    if (customFontFamily == null) return base
+
+    return when (customFontScope) {
+        CustomFontScope.DISPLAY_ONLY -> base.copy(
+            displayFontFamily = customFontFamily,
+            displayFontWeight = FontWeight.Normal,
+            displayLetterSpacing = 0.sp
+        )
+        CustomFontScope.DISPLAY_AND_DIGITS -> base.copy(
+            displayFontFamily = customFontFamily,
+            displayFontWeight = FontWeight.Normal,
+            displayLetterSpacing = 0.sp,
+            digitFontFamily = customFontFamily
+        )
+        CustomFontScope.EVERYWHERE -> base.copy(
+            displayFontFamily = customFontFamily,
+            displayFontWeight = FontWeight.Normal,
+            displayLetterSpacing = 0.sp,
+            digitFontFamily = customFontFamily,
+            keyFontFamily = customFontFamily
         )
     }
 }
@@ -511,11 +547,36 @@ fun CalculatorTheme(
         }
     }
 
+    val customFontFamily by produceState<FontFamily?>(
+        initialValue = null,
+        key1 = settings.customFontName,
+        key2 = settings.customFontVersion,
+        key3 = context
+    ) {
+        value = if (settings.hasCustomFont) {
+            withContext(Dispatchers.IO) {
+                CustomFontManager.loadCustomTypeface(context)?.let { FontFamily(it) }
+            }
+        } else {
+            null
+        }
+    }
+
     val calculatorColors = remember(colorScheme) {
         colorScheme.toCalculatorColors()
     }
-    val textConfig = remember(settings.fontChoice, settings.isTabularNumbers) {
-        textConfigFor(settings.fontChoice, settings.isTabularNumbers)
+    val textConfig = remember(
+        settings.fontChoice,
+        settings.isTabularNumbers,
+        customFontFamily,
+        settings.customFontScope
+    ) {
+        textConfigFor(
+            fontChoice = settings.fontChoice,
+            isTabularNumbers = settings.isTabularNumbers,
+            customFontFamily = customFontFamily,
+            customFontScope = settings.customFontScope
+        )
     }
     val typography = remember(textConfig) {
         buildTypography(textConfig)
