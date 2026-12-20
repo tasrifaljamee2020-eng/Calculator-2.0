@@ -675,7 +675,7 @@ private fun ExpressiveCalcKey(
         val cornerRadius by animateDpAsState(
             targetValue = targetCorner,
             animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
+                dampingRatio = if (targetCorner == 0.dp) Spring.DampingRatioNoBouncy else Spring.DampingRatioMediumBouncy,
                 stiffness = Spring.StiffnessMedium
             ),
             label = "keyCornerMorph"
@@ -690,7 +690,8 @@ private fun ExpressiveCalcKey(
             label = "keyPressScale"
         )
 
-        val keyShapeInstance = RoundedCornerShape(cornerRadius)
+        val safeCornerRadius = cornerRadius.coerceAtLeast(0.dp)
+        val keyShapeInstance = RoundedCornerShape(safeCornerRadius)
         val useGlass = glassBackdrop != null
         val surfaceColor = if (useGlass) Color.Transparent else containerColor
 
@@ -714,7 +715,7 @@ private fun ExpressiveCalcKey(
                     clipShapePath.addOutline(outline)
 
                     val maxRadiusPx = minOf(size.width, size.height) / 2f
-                    val clampedRadiusPx = cornerRadius.toPx().coerceIn(0f, maxRadiusPx)
+                    val clampedRadiusPx = safeCornerRadius.toPx().coerceIn(0f, maxRadiusPx)
 
                     clipPath(clipShapePath) {
                         val bw = glassBackdrop.frostedBitmap.width.toFloat()

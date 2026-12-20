@@ -73,9 +73,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val SHEET_TABS = listOf(
-    "Presets & Glass",
-    "Colors & Keys",
-    "Fonts & Speed"
+    "Presets",
+    "Theme",
+    "Fonts"
 )
 
 @OptIn(ExperimentalMaterial3Api::class)

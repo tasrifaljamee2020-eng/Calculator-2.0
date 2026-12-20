@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import android.graphics.ImageDecoder
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -16,6 +17,7 @@ import android.graphics.Rect
 import android.graphics.Shader
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
 import com.tasri.calculator.GlassLimits
 import java.io.File
 import java.io.FileOutputStream
@@ -24,6 +26,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /**
@@ -66,9 +69,10 @@ object GlassBackdropEngine {
      * untouched) if the image cannot be read, decoded or saved. Never throws, never allocates a full-size
      * bitmap: a 12-50 MP photo is decoded at 1/2 - 1/4 size, and an out-of-memory error retries at half again.
      */
-    suspend fun importWallpaper(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+    suspend fun importWallpaper(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO + NonCancellable) {
         try {
-            importWallpaperBlocking(context.applicationContext, uri)
+            val appCtx = context.applicationContext
+            if (importWithImageDecoder(appCtx, uri)) true else importWallpaperBlocking(appCtx, uri)
         } catch (e: Exception) {
             false                       // IOException, SecurityException, IllegalArgumentException, ...
         } catch (e: OutOfMemoryError) {
@@ -80,6 +84,54 @@ object GlassBackdropEngine {
     fun clearWallpaper(context: Context) {
         wallpaperFile(context).delete()
         File(context.filesDir, "$WALLPAPER_FILE_NAME.tmp").delete()
+    }
+
+        private fun importWithImageDecoder(context: Context, uri: Uri): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        var decoded: Bitmap? = null
+        var opaque: Bitmap? = null
+        return try {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val w = info.size.width
+                val h = info.size.height
+                if (w > 0 && h > 0) {
+                    if (w.toLong() * h > MAX_SOURCE_PIXELS) {
+                        throw IllegalArgumentException("Image too large")
+                    }
+                    val fit = GlassBlurMath.fitWithin(w, h, WALLPAPER_MAX_DIMENSION)
+                    decoder.setTargetSize(fit.width, fit.height)
+                }
+            }
+            opaque = if (decoded.hasAlpha()) {
+                Bitmap.createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888).also {
+                    val canvas = Canvas(it)
+                    canvas.drawColor(Color.BLACK)
+                    canvas.drawBitmap(decoded, 0f, 0f, null)
+                }
+            } else {
+                decoded
+            }
+            val destination = wallpaperFile(context)
+            val staging = File(context.filesDir, "$WALLPAPER_FILE_NAME.tmp")
+            val written = FileOutputStream(staging).use { out ->
+                opaque.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+            }
+            if (!written || !staging.renameTo(destination)) {
+                staging.delete()
+                false
+            } else {
+                true
+            }
+        } catch (e: Exception) {
+            false
+        } catch (e: OutOfMemoryError) {
+            false
+        } finally {
+            decoded?.recycleQuietly()
+            if (opaque !== decoded) opaque?.recycleQuietly()
+        }
     }
 
     private fun importWallpaperBlocking(context: Context, uri: Uri): Boolean {
