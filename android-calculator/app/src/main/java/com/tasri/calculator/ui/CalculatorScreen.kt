@@ -52,6 +52,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tasri.calculator.CalculatorAction
 import com.tasri.calculator.CalculatorViewModel
 import com.tasri.calculator.CustomizationSettings
+import com.tasri.calculator.StylePreset
 import com.tasri.calculator.media.GlassBackdropEngine
 import com.tasri.calculator.ui.components.AboutDialog
 import com.tasri.calculator.ui.components.CalculatorDisplaySection
@@ -99,6 +100,7 @@ fun CalculatorScreen(
     }
     val isGlassEnabled = safeSettings.isGlassEnabled
     val isUltraLightMode = safeSettings.isUltraLightMode
+    val isStockGoogle = safeSettings.stylePreset == StylePreset.STOCK_GOOGLE
 
     // Keep ViewModel incognito flag synced with settings.
     LaunchedEffect(safeSettings.isIncognito) {
@@ -303,14 +305,24 @@ fun CalculatorScreen(
                     }
                 }
             } else {
+                val isStockGoogleCompactPortrait =
+                    isStockGoogle && !isWidePortrait && !state.isScientificExpanded && !isHistoryOpen
+
                 val baseKeypadWeight = when {
                     isHistoryOpen -> 0.46f
                     state.isScientificExpanded -> 0.66f
+                    isStockGoogleCompactPortrait -> 0.62f
                     else -> 0.58f
                 }
                 val scaledKeypadWeight = (baseKeypadWeight * safeSettings.keypadHeightScale)
                     .coerceIn(0.40f, 0.72f)
                 val displayWeight = (1f - scaledKeypadWeight).coerceIn(0.28f, 0.60f)
+
+                val keypadHorizontalPadding = when {
+                    isWidePortrait -> 20.dp
+                    isStockGoogleCompactPortrait -> 8.dp
+                    else -> 12.dp
+                }
 
                 Column(modifier = Modifier.fillMaxSize()) {
                     CalculatorDisplaySection(
@@ -339,13 +351,15 @@ fun CalculatorScreen(
                         keyShape = safeSettings.keyShape,
                         isWidePortrait = isWidePortrait,
                         isUltraLightMode = isUltraLightMode,
+                        isStockGoogle = isStockGoogle,
+                        isHistoryOpen = isHistoryOpen,
                         glassBackdrop = glassBackdrop,
                         onAction = viewModel::onAction,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(scaledKeypadWeight)
                             .padding(
-                                horizontal = if (isWidePortrait) 20.dp else 12.dp,
+                                horizontal = keypadHorizontalPadding,
                                 vertical = if (isWidePortrait) 12.dp else 8.dp
                             )
                     )
@@ -359,6 +373,8 @@ fun CalculatorScreen(
             keyShape = safeSettings.keyShape,
             isUltraLightMode = isUltraLightMode,
             numberGrouping = safeSettings.numberGrouping,
+            glassBackdrop = glassBackdrop,
+            backdropDim = safeSettings.backdropDim,
             onSendToCalculator = { rawValue ->
                 viewModel.onAction(CalculatorAction.PasteText(rawValue))
                 showUnitConverter = false

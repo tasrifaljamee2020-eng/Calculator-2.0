@@ -232,6 +232,8 @@ fun PortraitKeypad(
     keyShape: KeyShape,
     isWidePortrait: Boolean,
     isUltraLightMode: Boolean,
+    isStockGoogle: Boolean = false,
+    isHistoryOpen: Boolean = false,
     glassBackdrop: GlassBackdropState?,
     onAction: (CalculatorAction) -> Unit,
     modifier: Modifier = Modifier
@@ -242,14 +244,19 @@ fun PortraitKeypad(
         KeypadLayout.sanitize(keyOrder).map(::keySpecForId).chunked(KeypadLayout.COLUMNS)
     }
 
+    val isStockGoogleCompactPortrait =
+        isStockGoogle && !isWidePortrait && !expanded && !isHistoryOpen
+
     val colGap = when {
         isWidePortrait -> 10.dp
+        isStockGoogleCompactPortrait -> 6.dp
         keyShape == KeyShape.CIRCLE -> 8.dp
         else -> 6.dp
     }
     val rowGap = when {
         expanded -> 6.dp
         isWidePortrait -> 10.dp
+        isStockGoogleCompactPortrait -> 6.dp
         keyShape == KeyShape.CIRCLE -> 8.dp
         else -> 6.dp
     }

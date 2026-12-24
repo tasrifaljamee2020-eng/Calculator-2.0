@@ -3,6 +3,8 @@ package com.tasri.calculator.ui.components
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -25,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -47,8 +50,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -81,12 +92,16 @@ private val CONVERTER_PAD_ROWS: List<List<String>> = listOf(
     listOf("0", ".", "\u00B1", "All")
 )
 
+private val SHEET_CORNER_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UnitConverterSheet(
     keyShape: KeyShape,
     isUltraLightMode: Boolean,
     numberGrouping: NumberGrouping,
+    glassBackdrop: GlassBackdropState? = null,
+    backdropDim: Float = 0.35f,
     onSendToCalculator: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -94,6 +109,8 @@ fun UnitConverterSheet(
     val engine = remember { CalculatorEngine() }
     val colors = MaterialTheme.calculatorColors
     val textConfig = MaterialTheme.calculatorTextConfig
+    val isDarkSurface = colors.displayBackground.luminance() < 0.5f
+    val useGlass = glassBackdrop != null && !isUltraLightMode
 
     var selectedCategory by remember { mutableStateOf(UnitCategory.LENGTH) }
     val initialPair = remember { UnitConverter.defaults(UnitCategory.LENGTH) }
@@ -228,11 +245,7 @@ fun UnitConverterSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
+    val sheetContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -241,6 +254,22 @@ fun UnitConverterSheet(
                 .padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (useGlass) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp, bottom = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 36.dp, height = 4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = if (isDarkSurface) 0.36f else 0.65f))
+                    )
+                }
+            }
+
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -306,6 +335,8 @@ fun UnitConverterSheet(
                         label = "Feet (ft)",
                         value = formatExpressionForDisplay(feetExpr, numberGrouping).ifEmpty { "0" },
                         isActive = activeHeightField == 0,
+                        useGlass = useGlass,
+                        isDarkSurface = isDarkSurface,
                         onClick = { activeHeightField = 0 },
                         modifier = Modifier.weight(1f)
                     )
@@ -313,6 +344,8 @@ fun UnitConverterSheet(
                         label = "Inches (in)",
                         value = formatExpressionForDisplay(inchesExpr, numberGrouping).ifEmpty { "0" },
                         isActive = activeHeightField == 1,
+                        useGlass = useGlass,
+                        isDarkSurface = isDarkSurface,
                         onClick = { activeHeightField = 1 },
                         modifier = Modifier.weight(1f)
                     )
@@ -330,7 +363,9 @@ fun UnitConverterSheet(
                     },
                     valueText = formatExpressionForDisplay(inputExpr, numberGrouping).ifEmpty { "0" },
                     valueColor = MaterialTheme.colorScheme.onSurface,
-                    isError = false
+                    isError = false,
+                    useGlass = useGlass,
+                    isDarkSurface = isDarkSurface
                 )
             }
 
@@ -341,6 +376,11 @@ fun UnitConverterSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (!inLengthHeightMode) {
+                    val swapColor = if (useGlass && glassBackdrop != null) {
+                        colors.operatorContainer.copy(alpha = (glassBackdrop.glassOpacity + 0.18f).coerceAtMost(0.92f))
+                    } else {
+                        colors.operatorContainer
+                    }
                     Surface(
                         onClick = {
                             val prevFrom = fromUnit
@@ -348,8 +388,22 @@ fun UnitConverterSheet(
                             toUnit = prevFrom
                         },
                         shape = CircleShape,
-                        color = colors.operatorContainer,
-                        contentColor = colors.operatorContent
+                        color = swapColor,
+                        contentColor = colors.operatorContent,
+                        modifier = if (useGlass) {
+                            Modifier.border(
+                                width = 0.85.dp,
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.40f),
+                                        Color.White.copy(alpha = 0.08f)
+                                    )
+                                ),
+                                shape = CircleShape
+                            )
+                        } else {
+                            Modifier
+                        }
                     ) {
                         Box(
                             modifier = Modifier.size(36.dp),
@@ -383,6 +437,8 @@ fun UnitConverterSheet(
                 },
                 valueColor = if (errorText != null) MaterialTheme.colorScheme.error else colors.previewText,
                 isError = errorText != null,
+                useGlass = useGlass,
+                isDarkSurface = isDarkSurface,
                 subtitle = feetInchesPreview
             )
 
@@ -409,7 +465,7 @@ fun UnitConverterSheet(
 
             // Optional "All units in category" live table
             if (showAllUnits && allUnitRows.isNotEmpty()) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (useGlass) 0.55f else 1f))
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -475,6 +531,7 @@ fun UnitConverterSheet(
                                 keyShape = keyShape,
                                 isUltraLightMode = isUltraLightMode,
                                 isToggleActive = label == "All" && showAllUnits,
+                                glassOpacity = if (useGlass) glassBackdrop.glassOpacity else null,
                                 onClick = { applyKey(label) },
                                 modifier = Modifier
                                     .weight(1f)
@@ -486,6 +543,83 @@ fun UnitConverterSheet(
             }
         }
     }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = SHEET_CORNER_SHAPE,
+        containerColor = if (useGlass) Color.Transparent else BottomSheetDefaults.ContainerColor,
+        scrimColor = if (useGlass) Color.Black.copy(alpha = 0.42f) else BottomSheetDefaults.ScrimColor,
+        dragHandle = if (useGlass) null else {
+            { BottomSheetDefaults.DragHandle() }
+        }
+    ) {
+        if (useGlass && glassBackdrop != null) {
+            val safeDim = backdropDim.coerceIn(0f, 0.9f)
+            val tintOverlayColor = if (isDarkSurface) {
+                MaterialTheme.colorScheme.surfaceContainerLow.copy(
+                    alpha = (safeDim * 0.35f + 0.56f).coerceIn(0.56f, 0.84f)
+                )
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow.copy(
+                    alpha = (safeDim * 0.22f + 0.68f).coerceIn(0.68f, 0.88f)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(SHEET_CORNER_SHAPE)
+                    .drawWithContent {
+                        drawContent()
+                        val strokePx = 0.85.dp.toPx()
+                        val inset = strokePx / 2f
+                        val topCornerPx = 28.dp.toPx()
+                        val rimBrush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (isDarkSurface) 0.42f else 0.78f),
+                                Color.White.copy(alpha = 0.08f),
+                                Color.Transparent
+                            ),
+                            startY = 0f,
+                            endY = 96.dp.toPx()
+                        )
+                        drawRoundRect(
+                            brush = rimBrush,
+                            topLeft = Offset(inset, inset),
+                            size = Size(
+                                (size.width - strokePx).coerceAtLeast(0f),
+                                size.height + topCornerPx
+                            ),
+                            cornerRadius = CornerRadius(topCornerPx - inset, topCornerPx - inset),
+                            style = Stroke(width = strokePx)
+                        )
+                    }
+            ) {
+                Image(
+                    bitmap = glassBackdrop.frostedBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+                if (isDarkSurface) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(Color.Black.copy(alpha = 0.36f))
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(tintOverlayColor)
+                )
+                sheetContent()
+            }
+        } else {
+            sheetContent()
+        }
+    }
 }
 
 @Composable
@@ -493,24 +627,46 @@ private fun HeightInputCard(
     label: String,
     value: String,
     isActive: Boolean,
+    useGlass: Boolean,
+    isDarkSurface: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val textConfig = MaterialTheme.calculatorTextConfig
+    val cardColor = if (useGlass) {
+        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkSurface) 0.46f else 0.66f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val borderModifier = when {
+        isActive -> Modifier.border(
+            width = 1.5.dp,
+            color = MaterialTheme.colorScheme.primary,
+            shape = RoundedCornerShape(16.dp)
+        )
+        useGlass -> Modifier.border(
+            width = 0.85.dp,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.38f),
+                    Color.White.copy(alpha = 0.08f)
+                )
+            ),
+            shape = RoundedCornerShape(16.dp)
+        )
+        else -> Modifier.border(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+            shape = RoundedCornerShape(16.dp)
+        )
+    }
+
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = cardColor,
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .border(
-                width = if (isActive) 1.5.dp else 1.dp,
-                color = if (isActive) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant
-                },
-                shape = RoundedCornerShape(16.dp)
-            )
+            .then(borderModifier)
             .clickable(onClick = onClick)
     ) {
         Column(
@@ -549,14 +705,38 @@ private fun UnitValueCard(
     valueText: String,
     valueColor: Color,
     isError: Boolean,
+    useGlass: Boolean,
+    isDarkSurface: Boolean,
     subtitle: String? = null
 ) {
     val textConfig = MaterialTheme.calculatorTextConfig
+    val cardColor = if (useGlass) {
+        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkSurface) 0.46f else 0.66f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth()
+        color = cardColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (useGlass) {
+                    Modifier.border(
+                        width = 0.85.dp,
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.36f),
+                                Color.White.copy(alpha = 0.08f)
+                            )
+                        ),
+                        shape = RoundedCornerShape(18.dp)
+                    )
+                } else {
+                    Modifier
+                }
+            )
     ) {
         Column(
             modifier = Modifier
@@ -636,6 +816,7 @@ private fun ConverterKey(
     keyShape: KeyShape,
     isUltraLightMode: Boolean,
     isToggleActive: Boolean,
+    glassOpacity: Float?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -644,41 +825,26 @@ private fun ConverterKey(
     val haptic = LocalHapticFeedback.current
 
     val isOperator = label in setOf("( )", "\u00F7", "\u00D7", "\u2212", "+", "\u00B1", "All")
-    val (container, content) = when {
+    val (baseContainer, content) = when {
         label == "C" -> colors.clearContainer to colors.clearContent
         isToggleActive -> colors.clearContainer to colors.clearContent
         isOperator -> colors.operatorContainer to colors.operatorContent
         else -> colors.digitContainer to colors.digitContent
     }
 
-    val radius = keyShape.restingRadiusDp.coerceAtMost(24).dp
-    val interactionSource = remember { MutableInteractionSource() }
-    val cornerRadius = if (isUltraLightMode) {
-        radius
+    val useGlass = glassOpacity != null && !isUltraLightMode
+    val container = if (useGlass && glassOpacity != null) {
+        val alpha = when {
+            label == "C" || isToggleActive -> (glassOpacity + 0.42f).coerceAtMost(0.95f)
+            isOperator -> (glassOpacity + 0.14f).coerceAtMost(0.92f)
+            else -> (glassOpacity + 0.08f).coerceAtMost(0.88f)
+        }
+        baseContainer.copy(alpha = alpha)
     } else {
-        val pressed by interactionSource.collectIsPressedAsState()
-        val animated by animateDpAsState(
-            targetValue = if (pressed) keyShape.pressedRadiusDp.coerceAtMost(14).dp else radius,
-            animationSpec = spring(
-                dampingRatio = if (radius == 0.dp) Spring.DampingRatioNoBouncy else Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessMedium
-            ),
-            label = "convKeyRadius"
-        )
-        animated.coerceAtLeast(0.dp)
+        baseContainer
     }
 
-    Surface(
-        onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            onClick()
-        },
-        shape = RoundedCornerShape(cornerRadius),
-        color = container,
-        contentColor = content,
-        interactionSource = if (isUltraLightMode) null else interactionSource,
-        modifier = modifier
-    ) {
+    val keyContent: @Composable () -> Unit = {
         Box(contentAlignment = Alignment.Center) {
             if (label == "BKSP") {
                 Icon(
@@ -700,6 +866,61 @@ private fun ConverterKey(
                 )
             }
         }
+    }
+
+    val restingRadius = keyShape.restingRadiusDp.coerceAtMost(24).dp
+    if (isUltraLightMode) {
+        Surface(
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onClick()
+            },
+            shape = RoundedCornerShape(restingRadius),
+            color = container,
+            contentColor = content,
+            modifier = modifier,
+            content = keyContent
+        )
+    } else {
+        val interactionSource = remember { MutableInteractionSource() }
+        val pressed by interactionSource.collectIsPressedAsState()
+        val animatedRadius by animateDpAsState(
+            targetValue = if (pressed) keyShape.pressedRadiusDp.coerceAtMost(14).dp else restingRadius,
+            animationSpec = spring(
+                dampingRatio = if (restingRadius == 0.dp) Spring.DampingRatioNoBouncy else Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
+            ),
+            label = "convKeyRadius"
+        )
+        val safeShape = RoundedCornerShape(animatedRadius.coerceAtLeast(0.dp))
+
+        Surface(
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onClick()
+            },
+            shape = safeShape,
+            color = container,
+            contentColor = content,
+            interactionSource = interactionSource,
+            modifier = modifier.then(
+                if (useGlass) {
+                    Modifier.border(
+                        width = 0.85.dp,
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.38f),
+                                Color.White.copy(alpha = 0.08f)
+                            )
+                        ),
+                        shape = safeShape
+                    )
+                } else {
+                    Modifier
+                }
+            ),
+            content = keyContent
+        )
     }
 }
 
