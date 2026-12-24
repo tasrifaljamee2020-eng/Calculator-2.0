@@ -13,6 +13,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -70,6 +71,7 @@ import com.tasri.calculator.AngleMode
 import com.tasri.calculator.CalculatorAction
 import com.tasri.calculator.CalculatorUiState
 import com.tasri.calculator.KeyShape
+import com.tasri.calculator.KeypadLayout
 import com.tasri.calculator.ui.theme.calculatorColors
 import com.tasri.calculator.ui.theme.calculatorTextConfig
 import kotlin.math.max
@@ -93,6 +95,7 @@ private enum class KeyStyle {
 }
 
 private data class CalcKeySpec(
+    val id: String,
     val label: String,
     val style: KeyStyle,
     val contentDescription: String = label,
@@ -109,6 +112,28 @@ private fun smartParenthesisToken(expression: String, cursorPosition: Int): Stri
     return if (open > 0 && prev != null && prev != '(' && !isPrevOperator) ")" else "("
 }
 
+private fun keySpecForId(id: String): CalcKeySpec = when (id) {
+    "AC" -> CalcKeySpec(id, "AC", KeyStyle.CLEAR, "All clear") { CalculatorAction.ClearAll }
+    "()" -> CalcKeySpec(id, "( )", KeyStyle.OPERATOR, "Parentheses") { state ->
+        CalculatorAction.InputToken(smartParenthesisToken(state.expression, state.cursorPosition))
+    }
+    "%" -> CalcKeySpec(id, "%", KeyStyle.OPERATOR, "Percent") { CalculatorAction.InputToken("%") }
+    "\u00F7" -> CalcKeySpec(id, "\u00F7", KeyStyle.OPERATOR, "Divide") { CalculatorAction.InputToken("\u00F7") }
+    "\u00D7" -> CalcKeySpec(id, "\u00D7", KeyStyle.OPERATOR, "Multiply") { CalculatorAction.InputToken("\u00D7") }
+    "\u2212" -> CalcKeySpec(id, "\u2212", KeyStyle.OPERATOR, "Minus") { CalculatorAction.InputToken("\u2212") }
+    "+" -> CalcKeySpec(id, "+", KeyStyle.OPERATOR, "Plus") { CalculatorAction.InputToken("+") }
+    "." -> CalcKeySpec(id, ".", KeyStyle.DIGIT, "Decimal point") { CalculatorAction.InputToken(".") }
+    "BKSP" -> CalcKeySpec(
+        id = id,
+        label = "",
+        style = KeyStyle.DIGIT,
+        contentDescription = "Backspace",
+        icon = CalculatorIcons.Backspace
+    ) { CalculatorAction.Backspace }
+    "=" -> CalcKeySpec(id, "=", KeyStyle.EQUALS, "Equals") { CalculatorAction.Evaluate }
+    else -> CalcKeySpec(id, id, KeyStyle.DIGIT, id) { CalculatorAction.InputToken(id) }
+}
+
 private fun scientificRows(state: CalculatorUiState): List<List<CalcKeySpec>> {
     val inv = state.isInverse
     val angleLabel = if (state.angleMode == AngleMode.DEG) "Deg" else "Rad"
@@ -116,82 +141,83 @@ private fun scientificRows(state: CalculatorUiState): List<List<CalcKeySpec>> {
     return listOf(
         listOf(
             if (inv) {
-                CalcKeySpec("x\u00B2", KeyStyle.SCIENTIFIC, "Square") {
+                CalcKeySpec("sq", "x\u00B2", KeyStyle.SCIENTIFIC, "Square") {
                     CalculatorAction.InputToken("^2")
                 }
             } else {
-                CalcKeySpec("\u221A", KeyStyle.SCIENTIFIC, "Square root") {
+                CalcKeySpec("sqrt", "\u221A", KeyStyle.SCIENTIFIC, "Square root") {
                     CalculatorAction.InputToken("\u221A(")
                 }
             },
-            CalcKeySpec("\u03C0", KeyStyle.SCIENTIFIC, "Pi") {
+            CalcKeySpec("pi", "\u03C0", KeyStyle.SCIENTIFIC, "Pi") {
                 CalculatorAction.InputToken("\u03C0")
             },
-            CalcKeySpec("^", KeyStyle.SCIENTIFIC, "Power") {
+            CalcKeySpec("pow", "^", KeyStyle.SCIENTIFIC, "Power") {
                 CalculatorAction.InputToken("^")
             },
-            CalcKeySpec("!", KeyStyle.SCIENTIFIC, "Factorial") {
+            CalcKeySpec("fact", "!", KeyStyle.SCIENTIFIC, "Factorial") {
                 CalculatorAction.InputToken("!")
             }
         ),
         listOf(
-            CalcKeySpec(angleLabel, KeyStyle.SCIENTIFIC, "Toggle angle mode") {
+            CalcKeySpec("angle", angleLabel, KeyStyle.SCIENTIFIC, "Toggle angle mode") {
                 CalculatorAction.ToggleAngleMode
             },
             if (inv) {
-                CalcKeySpec("sin\u207B\u00B9", KeyStyle.SCIENTIFIC, "Arcsine") {
+                CalcKeySpec("asin", "sin\u207B\u00B9", KeyStyle.SCIENTIFIC, "Arcsine") {
                     CalculatorAction.InputToken("asin(")
                 }
             } else {
-                CalcKeySpec("sin", KeyStyle.SCIENTIFIC, "Sine") {
+                CalcKeySpec("sin", "sin", KeyStyle.SCIENTIFIC, "Sine") {
                     CalculatorAction.InputToken("sin(")
                 }
             },
             if (inv) {
-                CalcKeySpec("cos\u207B\u00B9", KeyStyle.SCIENTIFIC, "Arccosine") {
+                CalcKeySpec("acos", "cos\u207B\u00B9", KeyStyle.SCIENTIFIC, "Arccosine") {
                     CalculatorAction.InputToken("acos(")
                 }
             } else {
-                CalcKeySpec("cos", KeyStyle.SCIENTIFIC, "Cosine") {
+                CalcKeySpec("cos", "cos", KeyStyle.SCIENTIFIC, "Cosine") {
                     CalculatorAction.InputToken("cos(")
                 }
             },
             if (inv) {
-                CalcKeySpec("tan\u207B\u00B9", KeyStyle.SCIENTIFIC, "Arctangent") {
+                CalcKeySpec("atan", "tan\u207B\u00B9", KeyStyle.SCIENTIFIC, "Arctangent") {
                     CalculatorAction.InputToken("atan(")
                 }
             } else {
-                CalcKeySpec("tan", KeyStyle.SCIENTIFIC, "Tangent") {
+                CalcKeySpec("tan", "tan", KeyStyle.SCIENTIFIC, "Tangent") {
                     CalculatorAction.InputToken("tan(")
                 }
             }
         ),
         listOf(
             CalcKeySpec(
+                id = "inv",
                 label = "Inv",
                 style = if (inv) KeyStyle.SCIENTIFIC_ACTIVE else KeyStyle.SCIENTIFIC,
                 contentDescription = "Toggle inverse functions"
             ) {
                 CalculatorAction.ToggleInverse
             },
-            CalcKeySpec("e", KeyStyle.SCIENTIFIC, "Euler's number") {
+            CalcKeySpec("e", "e", KeyStyle.SCIENTIFIC, "Euler's number") {
                 CalculatorAction.InputToken("e")
             },
             if (inv) {
-                CalcKeySpec("e\u02E3", KeyStyle.SCIENTIFIC, "Exponential") {
+                CalcKeySpec("exp", "e\u02E3", KeyStyle.SCIENTIFIC, "Exponential") {
                     CalculatorAction.InputToken("e^(")
                 }
             } else {
-                CalcKeySpec("ln", KeyStyle.SCIENTIFIC, "Natural logarithm") {
+                CalcKeySpec("ln", "ln", KeyStyle.SCIENTIFIC, "Natural logarithm") {
                     CalculatorAction.InputToken("ln(")
                 }
             },
             if (inv) {
-                CalcKeySpec("10\u02E3", KeyStyle.SCIENTIFIC, "Ten to the power") {
+                CalcKeySpec("pow10", "10\u02E3", KeyStyle.SCIENTIFIC, "Ten to the power") {
                     CalculatorAction.InputToken("10^(")
                 }
             } else {
-                CalcKeySpec("log", KeyStyle.SCIENTIFIC, "Logarithm base 10") {
+                CalcKeySpec("log", "log", KeyStyle.SCIENTIFIC, "Logarithm base 10") {
                     CalculatorAction.InputToken("log(")
                 }
             }
@@ -199,49 +225,10 @@ private fun scientificRows(state: CalculatorUiState): List<List<CalcKeySpec>> {
     )
 }
 
-private val BASIC_ROWS: List<List<CalcKeySpec>> = listOf(
-    listOf(
-        CalcKeySpec("AC", KeyStyle.CLEAR, "All clear") { CalculatorAction.ClearAll },
-        CalcKeySpec("( )", KeyStyle.OPERATOR, "Parentheses") { state ->
-            CalculatorAction.InputToken(smartParenthesisToken(state.expression, state.cursorPosition))
-        },
-        CalcKeySpec("%", KeyStyle.OPERATOR, "Percent") { CalculatorAction.InputToken("%") },
-        CalcKeySpec("\u00F7", KeyStyle.OPERATOR, "Divide") { CalculatorAction.InputToken("\u00F7") }
-    ),
-    listOf(
-        CalcKeySpec("7", KeyStyle.DIGIT) { CalculatorAction.InputToken("7") },
-        CalcKeySpec("8", KeyStyle.DIGIT) { CalculatorAction.InputToken("8") },
-        CalcKeySpec("9", KeyStyle.DIGIT) { CalculatorAction.InputToken("9") },
-        CalcKeySpec("\u00D7", KeyStyle.OPERATOR, "Multiply") { CalculatorAction.InputToken("\u00D7") }
-    ),
-    listOf(
-        CalcKeySpec("4", KeyStyle.DIGIT) { CalculatorAction.InputToken("4") },
-        CalcKeySpec("5", KeyStyle.DIGIT) { CalculatorAction.InputToken("5") },
-        CalcKeySpec("6", KeyStyle.DIGIT) { CalculatorAction.InputToken("6") },
-        CalcKeySpec("\u2212", KeyStyle.OPERATOR, "Minus") { CalculatorAction.InputToken("\u2212") }
-    ),
-    listOf(
-        CalcKeySpec("1", KeyStyle.DIGIT) { CalculatorAction.InputToken("1") },
-        CalcKeySpec("2", KeyStyle.DIGIT) { CalculatorAction.InputToken("2") },
-        CalcKeySpec("3", KeyStyle.DIGIT) { CalculatorAction.InputToken("3") },
-        CalcKeySpec("+", KeyStyle.OPERATOR, "Plus") { CalculatorAction.InputToken("+") }
-    ),
-    listOf(
-        CalcKeySpec("0", KeyStyle.DIGIT) { CalculatorAction.InputToken("0") },
-        CalcKeySpec(".", KeyStyle.DIGIT, "Decimal point") { CalculatorAction.InputToken(".") },
-        CalcKeySpec(
-            label = "",
-            style = KeyStyle.DIGIT,
-            contentDescription = "Backspace",
-            icon = CalculatorIcons.Backspace
-        ) { CalculatorAction.Backspace },
-        CalcKeySpec("=", KeyStyle.EQUALS, "Equals") { CalculatorAction.Evaluate }
-    )
-)
-
 @Composable
 fun PortraitKeypad(
     state: CalculatorUiState,
+    keyOrder: List<String>,
     keyShape: KeyShape,
     isWidePortrait: Boolean,
     isUltraLightMode: Boolean,
@@ -251,16 +238,32 @@ fun PortraitKeypad(
 ) {
     val expanded = state.isScientificExpanded
     val sciRows = remember(state.isInverse, state.angleMode) { scientificRows(state) }
+    val basicRows = remember(keyOrder) {
+        KeypadLayout.sanitize(keyOrder).map(::keySpecForId).chunked(KeypadLayout.COLUMNS)
+    }
+
+    val colGap = when {
+        isWidePortrait -> 10.dp
+        keyShape == KeyShape.CIRCLE -> 8.dp
+        else -> 6.dp
+    }
     val rowGap = when {
         expanded -> 6.dp
         isWidePortrait -> 10.dp
+        keyShape == KeyShape.CIRCLE -> 8.dp
         else -> 6.dp
     }
-    val colGap = if (isWidePortrait) 10.dp else 6.dp
+
+    // Enforce true 1:1 round circles when collapsed in CIRCLE shape (never tall ovals on 20:9 screens).
+    val useTrueCircles = !expanded && keyShape == KeyShape.CIRCLE
 
     Column(
         modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(rowGap)
+        verticalArrangement = if (useTrueCircles) {
+            Arrangement.spacedBy(rowGap, Alignment.Bottom)
+        } else {
+            Arrangement.spacedBy(rowGap)
+        }
     ) {
         ScientificTogglePill(
             expanded = expanded,
@@ -318,43 +321,91 @@ fun PortraitKeypad(
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(if (expanded) 0.65f else 1f),
-            verticalArrangement = Arrangement.spacedBy(rowGap)
-        ) {
-            for (row in BASIC_ROWS) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(colGap)
+        if (useTrueCircles) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                val cellWidth = (maxWidth - colGap * (KeypadLayout.COLUMNS - 1)) / KeypadLayout.COLUMNS
+                val cellHeight = (maxHeight - rowGap * (KeypadLayout.ROWS - 1)) / KeypadLayout.ROWS
+                val diameter = minOf(cellWidth, cellHeight).coerceAtLeast(36.dp)
+                val gridWidth = diameter * KeypadLayout.COLUMNS + colGap * (KeypadLayout.COLUMNS - 1)
+
+                Column(
+                    modifier = Modifier.width(gridWidth),
+                    verticalArrangement = Arrangement.spacedBy(rowGap)
                 ) {
-                    for (spec in row) {
-                        val baseSize = when {
-                            isWidePortrait && expanded -> 26.sp
-                            isWidePortrait -> 34.sp
-                            expanded -> 24.sp
-                            else -> 30.sp
+                    for (row in basicRows) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(colGap)
+                        ) {
+                            for (spec in row) {
+                                ExpressiveCalcKey(
+                                    spec = spec,
+                                    state = state,
+                                    keyShape = keyShape,
+                                    isUltraLightMode = isUltraLightMode,
+                                    glassBackdrop = glassBackdrop,
+                                    onAction = onAction,
+                                    fontSize = basicKeyFontSize(spec.id, expanded = false, isWidePortrait = isWidePortrait),
+                                    iconSize = if (isWidePortrait) 32.dp else 28.dp,
+                                    modifier = Modifier.size(diameter)
+                                )
+                            }
                         }
-                        val fontSize = if (spec.label == "AC") baseSize * 0.86f else baseSize
-                        ExpressiveCalcKey(
-                            spec = spec,
-                            state = state,
-                            keyShape = keyShape,
-                            isUltraLightMode = isUltraLightMode,
-                            glassBackdrop = glassBackdrop,
-                            onAction = onAction,
-                            fontSize = fontSize,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                        )
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(if (expanded) 0.65f else 1f),
+                verticalArrangement = Arrangement.spacedBy(rowGap)
+            ) {
+                for (row in basicRows) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(colGap)
+                    ) {
+                        for (spec in row) {
+                            ExpressiveCalcKey(
+                                spec = spec,
+                                state = state,
+                                keyShape = keyShape,
+                                isUltraLightMode = isUltraLightMode,
+                                glassBackdrop = glassBackdrop,
+                                onAction = onAction,
+                                fontSize = basicKeyFontSize(spec.id, expanded = expanded, isWidePortrait = isWidePortrait),
+                                iconSize = when {
+                                    isWidePortrait && !expanded -> 32.dp
+                                    expanded -> 24.dp
+                                    else -> 28.dp
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+private fun basicKeyFontSize(id: String, expanded: Boolean, isWidePortrait: Boolean): TextUnit {
+    val isUtility = id == "AC" || id == "()" || id == "%"
+    return when {
+        isWidePortrait && !expanded -> if (isUtility) 32.sp else 42.sp
+        isWidePortrait && expanded -> if (isUtility) 25.sp else 30.sp
+        !expanded -> if (isUtility) 29.sp else 37.sp
+        else -> if (isUtility) 22.sp else 26.sp
     }
 }
 
@@ -390,6 +441,7 @@ private fun ScientificRowsGrid(
                         glassBackdrop = glassBackdrop,
                         onAction = onAction,
                         fontSize = if (isWidePortrait) 21.sp else 18.sp,
+                        iconSize = 22.dp,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -403,6 +455,7 @@ private fun ScientificRowsGrid(
 @Composable
 fun CompactLandscapeKeypad(
     state: CalculatorUiState,
+    keyOrder: List<String>,
     keyShape: KeyShape,
     isUltraLightMode: Boolean,
     glassBackdrop: GlassBackdropState?,
@@ -411,6 +464,7 @@ fun CompactLandscapeKeypad(
 ) {
     DualPaneKeypad(
         state = state,
+        keyOrder = keyOrder,
         keyShape = keyShape,
         isUltraLightMode = isUltraLightMode,
         glassBackdrop = glassBackdrop,
@@ -418,7 +472,8 @@ fun CompactLandscapeKeypad(
         sciWeight = 0.43f,
         basicWeight = 0.57f,
         sciFontSize = 15.sp,
-        basicFontSize = 20.sp,
+        basicFontSize = 21.sp,
+        iconSize = 22.dp,
         gap = 6.dp,
         modifier = modifier
     )
@@ -427,6 +482,7 @@ fun CompactLandscapeKeypad(
 @Composable
 fun TabletDualKeypad(
     state: CalculatorUiState,
+    keyOrder: List<String>,
     keyShape: KeyShape,
     isUltraLightMode: Boolean,
     glassBackdrop: GlassBackdropState?,
@@ -435,6 +491,7 @@ fun TabletDualKeypad(
 ) {
     DualPaneKeypad(
         state = state,
+        keyOrder = keyOrder,
         keyShape = keyShape,
         isUltraLightMode = isUltraLightMode,
         glassBackdrop = glassBackdrop,
@@ -442,7 +499,8 @@ fun TabletDualKeypad(
         sciWeight = 0.42f,
         basicWeight = 0.58f,
         sciFontSize = 22.sp,
-        basicFontSize = 30.sp,
+        basicFontSize = 32.sp,
+        iconSize = 28.dp,
         gap = 12.dp,
         modifier = modifier
     )
@@ -451,6 +509,7 @@ fun TabletDualKeypad(
 @Composable
 private fun DualPaneKeypad(
     state: CalculatorUiState,
+    keyOrder: List<String>,
     keyShape: KeyShape,
     isUltraLightMode: Boolean,
     glassBackdrop: GlassBackdropState?,
@@ -459,10 +518,14 @@ private fun DualPaneKeypad(
     basicWeight: Float,
     sciFontSize: TextUnit,
     basicFontSize: TextUnit,
+    iconSize: Dp,
     gap: Dp,
     modifier: Modifier = Modifier
 ) {
     val sciRows = remember(state.isInverse, state.angleMode) { scientificRows(state) }
+    val basicRows = remember(keyOrder) {
+        KeypadLayout.sanitize(keyOrder).map(::keySpecForId).chunked(KeypadLayout.COLUMNS)
+    }
 
     Row(
         modifier = modifier.fillMaxSize(),
@@ -490,6 +553,7 @@ private fun DualPaneKeypad(
                             glassBackdrop = glassBackdrop,
                             onAction = onAction,
                             fontSize = sciFontSize,
+                            iconSize = iconSize,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -505,7 +569,7 @@ private fun DualPaneKeypad(
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.spacedBy(gap)
         ) {
-            for (row in BASIC_ROWS) {
+            for (row in basicRows) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -513,6 +577,7 @@ private fun DualPaneKeypad(
                     horizontalArrangement = Arrangement.spacedBy(gap)
                 ) {
                     for (spec in row) {
+                        val isUtility = spec.id == "AC" || spec.id == "()" || spec.id == "%"
                         ExpressiveCalcKey(
                             spec = spec,
                             state = state,
@@ -520,7 +585,8 @@ private fun DualPaneKeypad(
                             isUltraLightMode = isUltraLightMode,
                             glassBackdrop = glassBackdrop,
                             onAction = onAction,
-                            fontSize = if (spec.label == "AC") basicFontSize * 0.85f else basicFontSize,
+                            fontSize = if (isUtility) basicFontSize * 0.82f else basicFontSize,
+                            iconSize = iconSize,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -601,6 +667,7 @@ private fun ExpressiveCalcKey(
     glassBackdrop: GlassBackdropState?,
     onAction: (CalculatorAction) -> Unit,
     fontSize: TextUnit,
+    iconSize: Dp,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.calculatorColors
@@ -631,7 +698,7 @@ private fun ExpressiveCalcKey(
                 Icon(
                     imageVector = spec.icon,
                     contentDescription = null,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(iconSize)
                 )
             } else {
                 Text(

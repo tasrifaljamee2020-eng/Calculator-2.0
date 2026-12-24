@@ -30,6 +30,7 @@ import com.tasri.calculator.ColorPalette
 import com.tasri.calculator.CustomFontScope
 import com.tasri.calculator.CustomizationSettings
 import com.tasri.calculator.FontChoice
+import com.tasri.calculator.GoogleIndigoColors
 import com.tasri.calculator.media.CustomFontManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -63,8 +64,8 @@ data class CalculatorTextConfig(
     val numberFeatureSettings: String
 )
 
-// Default Indigo / Periwinkle / Pink expressive scheme (fallback for API < 31 Dynamic)
-private val DefaultDarkScheme = darkColorScheme(
+// Exact Google Calculator 1:1 Midnight Indigo Dark & Clean Light schemes
+private val GoogleIndigoDarkScheme = darkColorScheme(
     primary = Color(0xFF95A0FF),
     onPrimary = Color(0xFF0C1242),
     primaryContainer = Color(0xFF95A0FF),
@@ -77,16 +78,16 @@ private val DefaultDarkScheme = darkColorScheme(
     onTertiary = Color(0xFF3D002D),
     tertiaryContainer = Color(0xFFFFB0E4),
     onTertiaryContainer = Color(0xFF3D002D),
-    background = Color(0xFF0E0C24),
+    background = Color(GoogleIndigoColors.DARK_BACKGROUND),
     onBackground = Color(0xFFECEBFF),
-    surface = Color(0xFF0E0C24),
+    surface = Color(GoogleIndigoColors.DARK_BACKGROUND),
     onSurface = Color(0xFFECEBFF),
     surfaceVariant = Color(0xFF282457),
     onSurfaceVariant = Color(0xFFAFAED4),
     surfaceContainerLowest = Color(0xFF0A081C),
     surfaceContainerLow = Color(0xFF171434),
-    surfaceContainer = Color(0xFF1B183E),
-    surfaceContainerHigh = Color(0xFF1F1B4A),
+    surfaceContainer = Color(GoogleIndigoColors.DARK_KEY_SURFACE),
+    surfaceContainerHigh = Color(GoogleIndigoColors.DARK_KEY_SURFACE),
     surfaceContainerHighest = Color(0xFF2B265F),
     outline = Color(0xFF5B568E),
     outlineVariant = Color(0xFF322D63),
@@ -94,32 +95,32 @@ private val DefaultDarkScheme = darkColorScheme(
     onError = Color(0xFF690005)
 )
 
-private val DefaultLightScheme = lightColorScheme(
-    primary = Color(0xFF4353C8),
+private val GoogleIndigoLightScheme = lightColorScheme(
+    primary = Color(GoogleIndigoColors.INDIGO),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDCE0FF),
-    onPrimaryContainer = Color(0xFF0A145A),
-    secondary = Color(0xFF555392),
+    primaryContainer = Color(0xFFC8CEFF),
+    onPrimaryContainer = Color(0xFF0B114D),
+    secondary = Color(0xFF50528E),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFE3E0FF),
-    onSecondaryContainer = Color(0xFF18164D),
-    tertiary = Color(0xFF963B79),
+    secondaryContainer = Color(0xFFD9DFF8),
+    onSecondaryContainer = Color(0xFF191A4F),
+    tertiary = Color(0xFFAA316F),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFFD8EE),
-    onTertiaryContainer = Color(0xFF3B002B),
-    background = Color(0xFFF9F8FF),
-    onBackground = Color(0xFF1A192D),
-    surface = Color(0xFFF9F8FF),
-    onSurface = Color(0xFF1A192D),
-    surfaceVariant = Color(0xFFE6E4F5),
-    onSurfaceVariant = Color(0xFF54526E),
+    tertiaryContainer = Color(0xFFFFD8EC),
+    onTertiaryContainer = Color(0xFF3D0023),
+    background = Color(GoogleIndigoColors.LIGHT_BACKGROUND),
+    onBackground = Color(0xFF181930),
+    surface = Color(GoogleIndigoColors.LIGHT_BACKGROUND),
+    onSurface = Color(0xFF181930),
+    surfaceVariant = Color(0xFFE3E7F7),
+    onSurfaceVariant = Color(0xFF51536F),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF2F0FC),
-    surfaceContainer = Color(0xFFECEAF8),
-    surfaceContainerHigh = Color(0xFFE5E3F4),
-    surfaceContainerHighest = Color(0xFFDCD9EE),
-    outline = Color(0xFF7B7898),
-    outlineVariant = Color(0xFFCBC8DE),
+    surfaceContainerLow = Color(0xFFEBEEFC),
+    surfaceContainer = Color(GoogleIndigoColors.LIGHT_KEY_SURFACE),
+    surfaceContainerHigh = Color(GoogleIndigoColors.LIGHT_KEY_SURFACE),
+    surfaceContainerHighest = Color(0xFFD8DDF3),
+    outline = Color(0xFF777A9B),
+    outlineVariant = Color(0xFFC6CBE1),
     error = Color(0xFFBA1A1A),
     onError = Color(0xFFFFFFFF)
 )
@@ -504,7 +505,7 @@ private fun buildTypography(config: CalculatorTextConfig): Typography {
 }
 
 private val LocalCalculatorColors = staticCompositionLocalOf {
-    DefaultDarkScheme.toCalculatorColors()
+    GoogleIndigoDarkScheme.toCalculatorColors()
 }
 
 private val LocalCalculatorTextConfig = staticCompositionLocalOf {
@@ -536,9 +537,10 @@ fun CalculatorTheme(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
                 } else {
-                    if (darkTheme) DefaultDarkScheme else DefaultLightScheme
+                    if (darkTheme) GoogleIndigoDarkScheme else GoogleIndigoLightScheme
                 }
             }
+            ColorPalette.GOOGLE_INDIGO -> if (darkTheme) GoogleIndigoDarkScheme else GoogleIndigoLightScheme
             ColorPalette.AMOLED_BLACK -> AmoledBlackScheme
             ColorPalette.SLATE -> if (darkTheme) SlateDarkScheme else SlateLightScheme
             ColorPalette.CYBERPUNK -> if (darkTheme) CyberpunkDarkScheme else CyberpunkLightScheme

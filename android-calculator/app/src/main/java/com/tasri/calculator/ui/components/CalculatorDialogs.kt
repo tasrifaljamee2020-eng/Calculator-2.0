@@ -60,7 +60,12 @@ import com.tasri.calculator.CustomFontScope
 import com.tasri.calculator.CustomizationSettings
 import com.tasri.calculator.FontChoice
 import com.tasri.calculator.GlassLimits
+import com.tasri.calculator.GoogleIndigoColors
 import com.tasri.calculator.KeyShape
+import com.tasri.calculator.KeypadLayout
+import com.tasri.calculator.KeypadLimits
+import com.tasri.calculator.KeypadPreset
+import com.tasri.calculator.NumberGrouping
 import com.tasri.calculator.StylePreset
 import com.tasri.calculator.ThemeMode
 import com.tasri.calculator.forcesDark
@@ -91,6 +96,7 @@ fun CustomizationSheet(
     val scrollState = rememberScrollState()
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showSwapDialog by rememberSaveable { mutableStateOf(false) }
     var wallpaperStatus by remember { mutableStateOf<String?>(null) }
     var fontError by remember { mutableStateOf<String?>(null) }
     var fontHint by remember { mutableStateOf<String?>(null) }
@@ -189,7 +195,7 @@ fun CustomizationSheet(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Pinned category tabs
+            // Pinned short-label category tabs (zero truncation)
             SecondaryTabRow(
                 selectedTabIndex = selectedTab,
                 modifier = Modifier.fillMaxWidth()
@@ -241,7 +247,8 @@ fun CustomizationSheet(
                     )
                     1 -> ColorsAndKeysTab(
                         settings = settings,
-                        onUpdateManual = ::updateManual
+                        onUpdateManual = ::updateManual,
+                        onOpenSwapDialog = { showSwapDialog = true }
                     )
                     else -> FontsAndSpeedTab(
                         settings = settings,
@@ -265,6 +272,24 @@ fun CustomizationSheet(
             }
         }
     }
+
+    if (showSwapDialog) {
+        KeypadSwapDialog(
+            settings = settings,
+            onSwap = { idA, idB ->
+                onUpdateSettings(settings.swapKeys(idA, idB).withSafeRanges())
+            },
+            onResetLayout = {
+                updateManual {
+                    it.copy(
+                        keypadPreset = KeypadPreset.DEFAULT,
+                        customKeyOrder = KeypadLayout.DEFAULT_ORDER
+                    )
+                }
+            },
+            onDismiss = { showSwapDialog = false }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -279,7 +304,6 @@ private fun PresetsAndGlassTab(
 ) {
     val activePreset = remember(settings) { settings.detectPreset() }
 
-    // 1. Style presets
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = "Style presets",
@@ -315,7 +339,6 @@ private fun PresetsAndGlassTab(
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-    // 2. Translucent Glass & Sliders
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             modifier = Modifier
@@ -358,28 +381,28 @@ private fun PresetsAndGlassTab(
                 )
             }
 
-            GlassSliderRow(
+            SettingSliderRow(
                 label = "Blur",
                 valueText = "${settings.glassBlurRadius.roundToInt()} px",
                 value = settings.glassBlurRadius,
                 valueRange = GlassLimits.BLUR_RADIUS,
                 onValueChange = { v -> onUpdateManual { it.copy(glassBlurRadius = v) } }
             )
-            GlassSliderRow(
+            SettingSliderRow(
                 label = "Vibrancy",
                 valueText = "${((settings.glassVibrancy * 10f).roundToInt() / 10f)}\u00D7",
                 value = settings.glassVibrancy,
                 valueRange = GlassLimits.VIBRANCY,
                 onValueChange = { v -> onUpdateManual { it.copy(glassVibrancy = v) } }
             )
-            GlassSliderRow(
+            SettingSliderRow(
                 label = "Glass opacity",
                 valueText = "${(settings.glassOpacity * 100f).roundToInt()}%",
                 value = settings.glassOpacity,
                 valueRange = GlassLimits.OPACITY,
                 onValueChange = { v -> onUpdateManual { it.copy(glassOpacity = v) } }
             )
-            GlassSliderRow(
+            SettingSliderRow(
                 label = "Backdrop dim",
                 valueText = "${(settings.backdropDim * 100f).roundToInt()}%",
                 value = settings.backdropDim,
@@ -416,7 +439,8 @@ private fun PresetsAndGlassTab(
 @Composable
 private fun ColorsAndKeysTab(
     settings: CustomizationSettings,
-    onUpdateManual: ((CustomizationSettings) -> CustomizationSettings) -> Unit
+    onUpdateManual: ((CustomizationSettings) -> CustomizationSettings) -> Unit,
+    onOpenSwapDialog: () -> Unit
 ) {
     // 1. Theme mode
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -583,6 +607,45 @@ private fun ColorsAndKeysTab(
             }
         }
     }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+    // 4. Keypad layout & height
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = "Keypad layout",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            for (preset in KeypadPreset.entries) {
+                FilterChip(
+                    selected = settings.keypadPreset == preset,
+                    onClick = {
+                        onUpdateManual { it.copy(keypadPreset = preset) }
+                    },
+                    label = { Text(preset.label) }
+                )
+            }
+        }
+
+        FilledTonalButton(onClick = onOpenSwapDialog) {
+            Text("Swap Button Positions")
+        }
+
+        SettingSliderRow(
+            label = "Keypad height (portrait)",
+            valueText = "${(settings.keypadHeightScale * 100f).roundToInt()}%",
+            value = settings.keypadHeightScale,
+            valueRange = KeypadLimits.HEIGHT_SCALE,
+            onValueChange = { scale ->
+                onUpdateManual { it.copy(keypadHeightScale = scale) }
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -685,7 +748,30 @@ private fun FontsAndSpeedTab(
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-    // 2. Tabular numbers toggle
+    // 2. Number grouping
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Number grouping",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            for (grouping in NumberGrouping.entries) {
+                FilterChip(
+                    selected = settings.numberGrouping == grouping,
+                    onClick = { onUpdateManual { it.copy(numberGrouping = grouping) } },
+                    label = { Text(grouping.label) }
+                )
+            }
+        }
+    }
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+    // 3. Tabular numbers toggle
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -719,7 +805,7 @@ private fun FontsAndSpeedTab(
 
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-    // 3. Ultra-Light Mode toggle
+    // 4. Ultra-Light Mode toggle
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -753,7 +839,123 @@ private fun FontsAndSpeedTab(
 }
 
 @Composable
-private fun GlassSliderRow(
+private fun KeypadSwapDialog(
+    settings: CustomizationSettings,
+    onSwap: (String, String) -> Unit,
+    onResetLayout: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val order = remember(settings.keypadPreset, settings.customKeyOrder) {
+        settings.resolvedKeyOrder()
+    }
+    val rows = remember(order) { order.chunked(KeypadLayout.COLUMNS) }
+    var selectedId by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = "Swap button positions",
+                style = MaterialTheme.typography.headlineSmall
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (selectedId == null) {
+                        "Tap any key, then tap a second key to swap them."
+                    } else {
+                        "Selected \"${displayLabelForKeyId(selectedId!!)}\". Tap another key to swap."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (row in rows) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            for (keyId in row) {
+                                val isSelected = selectedId == keyId
+                                Surface(
+                                    onClick = {
+                                        val first = selectedId
+                                        if (first == null) {
+                                            selectedId = keyId
+                                        } else if (first == keyId) {
+                                            selectedId = null
+                                        } else {
+                                            onSwap(first, keyId)
+                                            selectedId = null
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                    contentColor = if (isSelected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .border(
+                                            width = if (isSelected) 2.dp else 0.dp,
+                                            color = if (isSelected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = displayLabelForKeyId(keyId),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    selectedId = null
+                    onResetLayout()
+                }
+            ) {
+                Text("Reset layout")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done")
+            }
+        }
+    )
+}
+
+private fun displayLabelForKeyId(id: String): String = when (id) {
+    "BKSP" -> "\u232B"
+    "()" -> "( )"
+    else -> id
+}
+
+@Composable
+private fun SettingSliderRow(
     label: String,
     valueText: String,
     value: Float,
@@ -786,6 +988,7 @@ private fun GlassSliderRow(
 
 private fun palettePreviewColors(palette: ColorPalette): Pair<Color, Color> = when (palette) {
     ColorPalette.DYNAMIC -> Color(0xFF95A0FF) to Color(0xFFFFB0E4)
+    ColorPalette.GOOGLE_INDIGO -> Color(GoogleIndigoColors.PERIWINKLE_AC) to Color(GoogleIndigoColors.PINK_EQUALS)
     ColorPalette.AMOLED_BLACK -> Color(0xFF000000) to Color(0xFF8C9EFF)
     ColorPalette.SLATE -> Color(0xFF3B4252) to Color(0xFF88C0D0)
     ColorPalette.CYBERPUNK -> Color(0xFF00E5FF) to Color(0xFFFF49B8)
@@ -809,7 +1012,7 @@ fun AboutDialog(
         text = {
             Column {
                 Text(
-                    text = "Offline Material 3 Expressive scientific calculator with instant expression evaluation, cursor editing, vibrant glass themes, custom fonts/wallpapers, and local-only calculation history.",
+                    text = "Offline Material 3 Expressive scientific calculator with instant expression evaluation, unit converter, cursor editing, vibrant glass themes, custom fonts/wallpapers, and local-only calculation history.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

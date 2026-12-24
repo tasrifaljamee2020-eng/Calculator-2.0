@@ -31,6 +31,15 @@ object CustomizationCodec {
     const val KEY_CUSTOM_FONT_VERSION = "custom_font_version"
     const val KEY_CUSTOM_FONT_SCOPE = "custom_font_scope"
 
+    const val KEY_NUMBER_GROUPING = "number_grouping"
+    const val KEY_KEYPAD_PRESET = "keypad_preset"
+    const val KEY_CUSTOM_KEY_ORDER = "custom_key_order"
+    const val KEY_KEYPAD_HEIGHT_SCALE = "keypad_height_scale"
+    const val KEY_INCOGNITO = "incognito"
+
+    /** Key ids contain no comma, so a comma-separated list is unambiguous. */
+    private const val KEY_ORDER_SEPARATOR = ','
+
     fun encode(settings: CustomizationSettings): Map<String, String> {
         val s = settings.withSafeRanges()
         return mapOf(
@@ -50,7 +59,12 @@ object CustomizationCodec {
             KEY_WALLPAPER_VERSION to s.wallpaperVersion.toString(),
             KEY_CUSTOM_FONT_NAME to (s.customFontName ?: ""),
             KEY_CUSTOM_FONT_VERSION to s.customFontVersion.toString(),
-            KEY_CUSTOM_FONT_SCOPE to s.customFontScope.name
+            KEY_CUSTOM_FONT_SCOPE to s.customFontScope.name,
+            KEY_NUMBER_GROUPING to s.numberGrouping.name,
+            KEY_KEYPAD_PRESET to s.keypadPreset.name,
+            KEY_CUSTOM_KEY_ORDER to s.customKeyOrder.joinToString(KEY_ORDER_SEPARATOR.toString()),
+            KEY_KEYPAD_HEIGHT_SCALE to s.keypadHeightScale.toString(),
+            KEY_INCOGNITO to s.isIncognito.toString()
         )
     }
 
@@ -74,7 +88,13 @@ object CustomizationCodec {
             wallpaperVersion = (read(KEY_WALLPAPER_VERSION)?.toLongOrNull() ?: d.wallpaperVersion).coerceAtLeast(0L),
             customFontName = GlassLimits.cleanFontName(read(KEY_CUSTOM_FONT_NAME)),
             customFontVersion = (read(KEY_CUSTOM_FONT_VERSION)?.toLongOrNull() ?: d.customFontVersion).coerceAtLeast(0L),
-            customFontScope = enumOrDefault(read(KEY_CUSTOM_FONT_SCOPE), d.customFontScope)
+            customFontScope = enumOrDefault(read(KEY_CUSTOM_FONT_SCOPE), d.customFontScope),
+
+            numberGrouping = enumOrDefault(read(KEY_NUMBER_GROUPING), d.numberGrouping),
+            keypadPreset = enumOrDefault(read(KEY_KEYPAD_PRESET), d.keypadPreset),
+            customKeyOrder = KeypadLayout.sanitize(read(KEY_CUSTOM_KEY_ORDER)?.split(KEY_ORDER_SEPARATOR)),
+            keypadHeightScale = float(read(KEY_KEYPAD_HEIGHT_SCALE), KeypadLimits.HEIGHT_SCALE, d.keypadHeightScale),
+            isIncognito = read(KEY_INCOGNITO)?.toBooleanStrictOrNull() ?: d.isIncognito
         )
         // Settings written before presets existed have no "style_preset": label them honestly.
         return if (read(KEY_STYLE_PRESET) == null) decoded.copy(stylePreset = decoded.detectPreset()) else decoded

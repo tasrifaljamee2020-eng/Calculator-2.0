@@ -14,6 +14,9 @@ import com.tasri.calculator.engine.PasteSanitizer
  * evaluated, `livePreview` holds the formatted result and `isResultShown` is true. The UI should render
  * `livePreview` as the big answer and `expression` as the small line above it. `history` is not touched
  * here; the ViewModel overlays it from storage.
+ *
+ * Incognito: while `isIncognito` is true, `Evaluate` behaves exactly as usual (result shown, `isResultShown`)
+ * but reports no [CompletedCalculation], so nothing is written to history. Nothing already stored is touched.
  */
 class CalculatorReducer(private val engine: CalculatorEngine = CalculatorEngine()) {
 
@@ -38,6 +41,7 @@ class CalculatorReducer(private val engine: CalculatorEngine = CalculatorEngine(
         is CalculatorAction.SelectHistory -> Output(onSelectHistory(state, action.entry))
         CalculatorAction.ClearHistory -> Output(state, clearHistory = true)
         is CalculatorAction.PasteText -> Output(onPaste(state, action.rawText))
+        is CalculatorAction.SetIncognito -> Output(state.copy(isIncognito = action.enabled))
     }
 
     private fun onInput(state: CalculatorUiState, rawToken: String): CalculatorUiState {
@@ -130,7 +134,7 @@ class CalculatorReducer(private val engine: CalculatorEngine = CalculatorEngine(
                     isResultShown = true,
                     errorMessage = null
                 ),
-                completed = if (engine.isNumberLiteral(balanced)) null
+                completed = if (state.isIncognito || engine.isNumberLiteral(balanced)) null
                 else CompletedCalculation(balanced, result.text)
             )
             is EvalResult.Failure -> Output(state.copy(livePreview = "", errorMessage = result.message))

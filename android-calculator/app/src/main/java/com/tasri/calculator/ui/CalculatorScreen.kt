@@ -60,6 +60,7 @@ import com.tasri.calculator.ui.components.CustomizationSheet
 import com.tasri.calculator.ui.components.GlassBackdropState
 import com.tasri.calculator.ui.components.PortraitKeypad
 import com.tasri.calculator.ui.components.TabletDualKeypad
+import com.tasri.calculator.ui.components.UnitConverterSheet
 import com.tasri.calculator.ui.theme.calculatorColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -83,6 +84,7 @@ fun CalculatorScreen(
 
     var isHistoryOpen by rememberSaveable { mutableStateOf(false) }
     var showCustomizationSheet by rememberSaveable { mutableStateOf(false) }
+    var showUnitConverter by rememberSaveable { mutableStateOf(false) }
     var showAboutDialog by rememberSaveable { mutableStateOf(false) }
 
     var sharpAndroidBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -92,8 +94,16 @@ fun CalculatorScreen(
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
 
     val safeSettings = remember(settings) { settings.withSafeRanges() }
+    val keyOrder = remember(safeSettings.keypadPreset, safeSettings.customKeyOrder) {
+        safeSettings.resolvedKeyOrder()
+    }
     val isGlassEnabled = safeSettings.isGlassEnabled
     val isUltraLightMode = safeSettings.isUltraLightMode
+
+    // Keep ViewModel incognito flag synced with settings.
+    LaunchedEffect(safeSettings.isIncognito) {
+        viewModel.setIncognito(safeSettings.isIncognito)
+    }
 
     // Load sharp backdrop (custom wallpaper or procedural aurora) off the main thread.
     LaunchedEffect(
@@ -125,7 +135,9 @@ fun CalculatorScreen(
             frostedBitmap = null
             return@LaunchedEffect
         }
-        if (frostedBitmap != null) { delay(50) }
+        if (frostedBitmap != null) {
+            delay(50)
+        }
         val frosted = withContext(Dispatchers.Default) {
             GlassBackdropEngine.buildFrostedBackdrop(
                 source = sharp,
@@ -163,8 +175,8 @@ fun CalculatorScreen(
         }
     }
 
-    LaunchedEffect(showCustomizationSheet, showAboutDialog) {
-        if (!showCustomizationSheet && !showAboutDialog) {
+    LaunchedEffect(showCustomizationSheet, showAboutDialog, showUnitConverter) {
+        if (!showCustomizationSheet && !showAboutDialog && !showUnitConverter) {
             focusRequester.requestFocus()
         }
     }
@@ -175,10 +187,14 @@ fun CalculatorScreen(
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val isCompactHeight = isLandscape && configuration.screenHeightDp < 480
     val isWidePortrait = !isLandscape && configuration.screenWidthDp >= 540
-    val canHandleKeys = !showCustomizationSheet && !showAboutDialog
+    val canHandleKeys = !showCustomizationSheet && !showAboutDialog && !showUnitConverter
     val isDarkSurface = colors.displayBackground.luminance() < 0.5f
     val scrimBaseColor = if (isDarkSurface) Color.Black else MaterialTheme.colorScheme.surface
     val showBackdrop = isGlassEnabled && sharpBitmap != null
+
+    val onToggleIncognito = remember(safeSettings, onUpdateCustomization) {
+        { onUpdateCustomization(safeSettings.copy(isIncognito = !safeSettings.isIncognito)) }
+    }
 
     Box(
         modifier = modifier
@@ -244,9 +260,13 @@ fun CalculatorScreen(
                         isCompactHeight = isCompactHeight,
                         isUltraLightMode = isUltraLightMode,
                         isGlassEnabled = showBackdrop,
+                        numberGrouping = safeSettings.numberGrouping,
+                        isIncognito = safeSettings.isIncognito,
                         onToggleHistory = { isHistoryOpen = !isHistoryOpen },
                         onSetHistoryOpen = { isHistoryOpen = it },
                         onAction = viewModel::onAction,
+                        onToggleIncognito = onToggleIncognito,
+                        onOpenUnitConverter = { showUnitConverter = true },
                         onOpenCustomize = { showCustomizationSheet = true },
                         onOpenAboutDialog = { showAboutDialog = true },
                         modifier = Modifier
@@ -257,6 +277,7 @@ fun CalculatorScreen(
                     if (isCompactHeight) {
                         CompactLandscapeKeypad(
                             state = state,
+                            keyOrder = keyOrder,
                             keyShape = safeSettings.keyShape,
                             isUltraLightMode = isUltraLightMode,
                             glassBackdrop = glassBackdrop,
@@ -269,6 +290,7 @@ fun CalculatorScreen(
                     } else {
                         TabletDualKeypad(
                             state = state,
+                            keyOrder = keyOrder,
                             keyShape = safeSettings.keyShape,
                             isUltraLightMode = isUltraLightMode,
                             glassBackdrop = glassBackdrop,
@@ -281,11 +303,14 @@ fun CalculatorScreen(
                     }
                 }
             } else {
-                val displayWeight = when {
-                    isHistoryOpen -> 0.54f
-                    state.isScientificExpanded -> 0.34f
-                    else -> 0.42f
+                val baseKeypadWeight = when {
+                    isHistoryOpen -> 0.46f
+                    state.isScientificExpanded -> 0.66f
+                    else -> 0.58f
                 }
+                val scaledKeypadWeight = (baseKeypadWeight * safeSettings.keypadHeightScale)
+                    .coerceIn(0.40f, 0.72f)
+                val displayWeight = (1f - scaledKeypadWeight).coerceIn(0.28f, 0.60f)
 
                 Column(modifier = Modifier.fillMaxSize()) {
                     CalculatorDisplaySection(
@@ -294,9 +319,13 @@ fun CalculatorScreen(
                         isCompactHeight = false,
                         isUltraLightMode = isUltraLightMode,
                         isGlassEnabled = showBackdrop,
+                        numberGrouping = safeSettings.numberGrouping,
+                        isIncognito = safeSettings.isIncognito,
                         onToggleHistory = { isHistoryOpen = !isHistoryOpen },
                         onSetHistoryOpen = { isHistoryOpen = it },
                         onAction = viewModel::onAction,
+                        onToggleIncognito = onToggleIncognito,
+                        onOpenUnitConverter = { showUnitConverter = true },
                         onOpenCustomize = { showCustomizationSheet = true },
                         onOpenAboutDialog = { showAboutDialog = true },
                         modifier = Modifier
@@ -306,6 +335,7 @@ fun CalculatorScreen(
 
                     PortraitKeypad(
                         state = state,
+                        keyOrder = keyOrder,
                         keyShape = safeSettings.keyShape,
                         isWidePortrait = isWidePortrait,
                         isUltraLightMode = isUltraLightMode,
@@ -313,7 +343,7 @@ fun CalculatorScreen(
                         onAction = viewModel::onAction,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f - displayWeight)
+                            .weight(scaledKeypadWeight)
                             .padding(
                                 horizontal = if (isWidePortrait) 20.dp else 12.dp,
                                 vertical = if (isWidePortrait) 12.dp else 8.dp
@@ -322,6 +352,19 @@ fun CalculatorScreen(
                 }
             }
         }
+    }
+
+    if (showUnitConverter) {
+        UnitConverterSheet(
+            keyShape = safeSettings.keyShape,
+            isUltraLightMode = isUltraLightMode,
+            numberGrouping = safeSettings.numberGrouping,
+            onSendToCalculator = { rawValue ->
+                viewModel.onAction(CalculatorAction.PasteText(rawValue))
+                showUnitConverter = false
+            },
+            onDismiss = { showUnitConverter = false }
+        )
     }
 
     if (showCustomizationSheet) {

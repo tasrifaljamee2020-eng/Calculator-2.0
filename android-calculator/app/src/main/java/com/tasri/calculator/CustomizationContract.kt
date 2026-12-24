@@ -14,7 +14,28 @@ enum class ColorPalette(val label: String) {
     SLATE("Nord Slate"),
     CYBERPUNK("Neon Violet"),
     MINT("Matcha Mint"),
-    SUNSET("Sunset Peach")
+    SUNSET("Sunset Peach"),
+
+    /**
+     * The look of Google Calculator: deep midnight indigo (see [GoogleIndigoColors.DARK_BACKGROUND]) with a
+     * periwinkle "AC" key and a pink "=" key in the dark scheme, and a clean light scheme on
+     * [GoogleIndigoColors.LIGHT_BACKGROUND]. Works in both light and dark, so [ThemeMode] still decides.
+     */
+    GOOGLE_INDIGO("Google Indigo")
+}
+
+/**
+ * Starting ARGB colours for [ColorPalette.GOOGLE_INDIGO], shared with the launcher icon so the app and its icon
+ * match. Use as `Color(GoogleIndigoColors.DARK_BACKGROUND)`. Theme.kt may refine the in-between tones.
+ */
+object GoogleIndigoColors {
+    const val DARK_BACKGROUND = 0xFF0E0C24L
+    const val DARK_KEY_SURFACE = 0xFF1B1940L
+    const val PERIWINKLE_AC = 0xFFAEB4FFL
+    const val PINK_EQUALS = 0xFFFF8FB8L
+    const val LIGHT_BACKGROUND = 0xFFF2F6FFL
+    const val LIGHT_KEY_SURFACE = 0xFFE3E8FAL
+    const val INDIGO = 0xFF3B3A9EL
 }
 
 enum class FontChoice(val label: String) {
@@ -38,6 +59,90 @@ enum class CustomFontScope(val label: String) {
     DISPLAY_ONLY("Display Only"),
     DISPLAY_AND_DIGITS("Display + Digits"),
     EVERYWHERE("Everywhere")
+}
+
+/** Digit grouping in the display. [LAKH_CRORE] is the South Asian 3-2-2 pattern. */
+enum class NumberGrouping(val label: String) {
+    NONE("Off"),
+    INTERNATIONAL("1,000,000"),
+    LAKH_CRORE("1,00,00,000"),
+    SPACE("1 000 000")
+}
+
+enum class KeypadPreset(val label: String) {
+    DEFAULT("Default"),
+    LEFT_HANDED("Left-Handed"),
+    DIALER("Dialer 1-2-3"),
+    CUSTOM("Custom")
+}
+
+/**
+ * The basic keypad: 20 keys in a 4 x 5 grid, row by row, identified by stable ids. [DEFAULT_ORDER] is Google
+ * Calculator's layout. Every order this object hands out is a permutation of exactly these 20 ids, so the
+ * keypad can never lose "AC" or "=" no matter what is stored or passed in.
+ */
+object KeypadLayout {
+    const val COLUMNS = 4
+    const val ROWS = 5
+
+    val DEFAULT_ORDER: List<String> = listOf(
+        "AC", "()", "%", "\u00F7",
+        "7", "8", "9", "\u00D7",
+        "4", "5", "6", "\u2212",
+        "1", "2", "3", "+",
+        "0", ".", "BKSP", "="
+    )
+
+    /** Every row mirrored: operators and "=" on the left edge. */
+    val LEFT_HANDED_ORDER: List<String> = DEFAULT_ORDER.chunked(COLUMNS).flatMap { it.reversed() }
+
+    /** Phone-dialer digits: 1-2-3 on top, 7-8-9 below. */
+    val DIALER_ORDER: List<String> = listOf(
+        "AC", "()", "%", "\u00F7",
+        "1", "2", "3", "\u00D7",
+        "4", "5", "6", "\u2212",
+        "7", "8", "9", "+",
+        "0", ".", "BKSP", "="
+    )
+
+    private val ALL_IDS: Set<String> = DEFAULT_ORDER.toSet()
+
+    fun isKeyId(id: String): Boolean = id in ALL_IDS
+
+    fun isValidOrder(order: List<String>): Boolean = order.size == DEFAULT_ORDER.size && order.toSet() == ALL_IDS
+
+    /**
+     * Always a valid permutation. A valid [order] is returned unchanged. Otherwise each good id (known, first
+     * occurrence) keeps its slot, and the unknown / duplicate / missing slots are filled with the missing ids in
+     * default order, so a slightly damaged custom layout stays as close to what the user made as possible.
+     * Entries beyond the 20th are ignored; null or empty gives [DEFAULT_ORDER].
+     */
+    fun sanitize(order: List<String>?): List<String> {
+        if (order == null) return DEFAULT_ORDER
+        if (isValidOrder(order)) return order
+        val slots = arrayOfNulls<String>(DEFAULT_ORDER.size)
+        val seen = HashSet<String>()
+        for (i in 0 until minOf(DEFAULT_ORDER.size, order.size)) {
+            val id = order[i]
+            if (id in ALL_IDS && seen.add(id)) slots[i] = id
+        }
+        val missing = DEFAULT_ORDER.filter { it !in seen }.iterator()
+        return slots.map { it ?: missing.next() }
+    }
+
+    /** The order for a preset; [custom] is only used (after sanitising) for [KeypadPreset.CUSTOM]. */
+    fun orderFor(preset: KeypadPreset, custom: List<String>?): List<String> = when (preset) {
+        KeypadPreset.DEFAULT -> DEFAULT_ORDER
+        KeypadPreset.LEFT_HANDED -> LEFT_HANDED_ORDER
+        KeypadPreset.DIALER -> DIALER_ORDER
+        KeypadPreset.CUSTOM -> sanitize(custom)
+    }
+}
+
+/** Range of `keypadHeightScale` (1.0 = normal; below 1 leaves more room for the display on small screens). */
+object KeypadLimits {
+    const val DEFAULT_HEIGHT_SCALE = 1.0f
+    val HEIGHT_SCALE: ClosedFloatingPointRange<Float> = 0.78f..1.05f
 }
 
 /**
@@ -111,9 +216,36 @@ data class CustomizationSettings(
     val wallpaperVersion: Long = 0L,
     val customFontName: String? = null,
     val customFontVersion: Long = 0L,
-    val customFontScope: CustomFontScope = CustomFontScope.DISPLAY_AND_DIGITS
+    val customFontScope: CustomFontScope = CustomFontScope.DISPLAY_AND_DIGITS,
+
+    // ---- Phase 7: grouping, keypad, incognito
+    val numberGrouping: NumberGrouping = NumberGrouping.NONE,
+    val keypadPreset: KeypadPreset = KeypadPreset.DEFAULT,
+    /** Layout used when [keypadPreset] is CUSTOM. Always read it through [resolvedKeyOrder]. */
+    val customKeyOrder: List<String> = KeypadLayout.DEFAULT_ORDER,
+    val keypadHeightScale: Float = KeypadLimits.DEFAULT_HEIGHT_SCALE,
+    /** When true, calculations are not written to history (the result is shown as usual). */
+    val isIncognito: Boolean = false
 ) {
     val hasCustomFont: Boolean get() = customFontName != null
+
+    /** The 20 key ids in grid order (4 columns, row by row) for the current keypad preset; always a valid permutation. */
+    fun resolvedKeyOrder(): List<String> = KeypadLayout.orderFor(keypadPreset, customKeyOrder)
+
+    /**
+     * Swaps two keys of the layout currently on screen (even if it comes from a preset) and switches to the CUSTOM
+     * keypad. Unknown ids or `idA == idB` change nothing. Any two keys may be swapped, including "AC" and "=".
+     */
+    fun swapKeys(idA: String, idB: String): CustomizationSettings {
+        if (idA == idB) return this
+        val order = resolvedKeyOrder().toMutableList()
+        val a = order.indexOf(idA)
+        val b = order.indexOf(idB)
+        if (a < 0 || b < 0) return this
+        order[a] = idB
+        order[b] = idA
+        return copy(keypadPreset = KeypadPreset.CUSTOM, customKeyOrder = order)
+    }
 
     /**
      * One-tap preset. Only the fields a preset defines are changed; the user's wallpaper, imported font,
@@ -138,7 +270,7 @@ data class CustomizationSettings(
             stylePreset = preset,
             isGlassEnabled = false,
             keyShape = KeyShape.CIRCLE,
-            colorPalette = ColorPalette.DYNAMIC,
+            colorPalette = ColorPalette.GOOGLE_INDIGO,
             fontChoice = FontChoice.GEOMETRIC
         )
         StylePreset.AMOLED_MINIMAL -> copy(
@@ -165,7 +297,10 @@ data class CustomizationSettings(
     fun detectPreset(): StylePreset =
         PRESETS_TO_MATCH.firstOrNull { applyPreset(it).copy(stylePreset = stylePreset) == this } ?: StylePreset.CUSTOM
 
-    /** A copy with every float inside [GlassLimits], versions >= 0 and a clean font name. Never throws. */
+    /**
+     * A copy with every float inside its limits, versions >= 0, a clean font name and a valid custom key order.
+     * Never throws.
+     */
     fun withSafeRanges(): CustomizationSettings = copy(
         glassBlurRadius = GlassLimits.clamp(glassBlurRadius, GlassLimits.BLUR_RADIUS, GlassLimits.DEFAULT_BLUR_RADIUS),
         glassVibrancy = GlassLimits.clamp(glassVibrancy, GlassLimits.VIBRANCY, GlassLimits.DEFAULT_VIBRANCY),
@@ -173,7 +308,9 @@ data class CustomizationSettings(
         backdropDim = GlassLimits.clamp(backdropDim, GlassLimits.BACKDROP_DIM, GlassLimits.DEFAULT_BACKDROP_DIM),
         wallpaperVersion = wallpaperVersion.coerceAtLeast(0L),
         customFontVersion = customFontVersion.coerceAtLeast(0L),
-        customFontName = GlassLimits.cleanFontName(customFontName)
+        customFontName = GlassLimits.cleanFontName(customFontName),
+        customKeyOrder = KeypadLayout.sanitize(customKeyOrder),
+        keypadHeightScale = GlassLimits.clamp(keypadHeightScale, KeypadLimits.HEIGHT_SCALE, KeypadLimits.DEFAULT_HEIGHT_SCALE)
     )
 
     companion object {

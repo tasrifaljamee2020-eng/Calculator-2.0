@@ -28,7 +28,8 @@ class CustomizationContractTest {
                 "SLATE" to "Nord Slate",
                 "CYBERPUNK" to "Neon Violet",
                 "MINT" to "Matcha Mint",
-                "SUNSET" to "Sunset Peach"
+                "SUNSET" to "Sunset Peach",
+                "GOOGLE_INDIGO" to "Google Indigo"
             ),
             ColorPalette.entries.map { it.name to it.label }
         )
@@ -168,7 +169,7 @@ class CustomizationContractTest {
             assertEquals(StylePreset.STOCK_GOOGLE, s.stylePreset)
             assertFalse(s.isGlassEnabled)
             assertEquals(KeyShape.CIRCLE, s.keyShape)
-            assertEquals(ColorPalette.DYNAMIC, s.colorPalette)
+            assertEquals(ColorPalette.GOOGLE_INDIGO, s.colorPalette)      // Phase 7: the Google Indigo look
             assertEquals(FontChoice.GEOMETRIC, s.fontChoice)
             assertEquals("theme mode $mode is kept", mode, s.themeMode)
             assertUserAssetsKept(tuned, s)
@@ -310,5 +311,247 @@ class CustomizationContractTest {
     @Test fun hasCustomFontFollowsTheName() {
         assertFalse(CustomizationSettings().hasCustomFont)
         assertTrue(CustomizationSettings(customFontName = "Fira Code").hasCustomFont)
+    }
+
+    // ================================================================ Phase 7
+
+    private val m = "\u2212"
+
+    @Test fun phase7EnumsMatchTheSpecification() {
+        assertEquals(
+            listOf("NONE" to "Off", "INTERNATIONAL" to "1,000,000", "LAKH_CRORE" to "1,00,00,000", "SPACE" to "1 000 000"),
+            NumberGrouping.entries.map { it.name to it.label }
+        )
+        assertEquals(
+            listOf("DEFAULT" to "Default", "LEFT_HANDED" to "Left-Handed", "DIALER" to "Dialer 1-2-3", "CUSTOM" to "Custom"),
+            KeypadPreset.entries.map { it.name to it.label }
+        )
+    }
+
+    @Test fun phase7Defaults() {
+        val d = CustomizationSettings.Default
+        assertEquals(NumberGrouping.NONE, d.numberGrouping)
+        assertEquals(KeypadPreset.DEFAULT, d.keypadPreset)
+        assertEquals(KeypadLayout.DEFAULT_ORDER, d.customKeyOrder)
+        assertEquals(1.0f, d.keypadHeightScale, 0f)
+        assertFalse(d.isIncognito)
+    }
+
+    @Test fun googleIndigoColors() {
+        assertEquals(0xFF0E0C24L, GoogleIndigoColors.DARK_BACKGROUND)
+        assertEquals(0xFFF2F6FFL, GoogleIndigoColors.LIGHT_BACKGROUND)
+        for (c in listOf(
+            GoogleIndigoColors.DARK_BACKGROUND, GoogleIndigoColors.DARK_KEY_SURFACE, GoogleIndigoColors.PERIWINKLE_AC,
+            GoogleIndigoColors.PINK_EQUALS, GoogleIndigoColors.LIGHT_BACKGROUND, GoogleIndigoColors.LIGHT_KEY_SURFACE,
+            GoogleIndigoColors.INDIGO
+        )) assertEquals("opaque: ${c.toString(16)}", 0xFFL, c ushr 24)
+    }
+
+    @Test fun googleIndigoWorksInLightAndDark() {
+        val s = CustomizationSettings(colorPalette = ColorPalette.GOOGLE_INDIGO)
+        assertFalse(ColorPalette.GOOGLE_INDIGO.forcesDark)
+        assertFalse(s.isPitchBlack)
+        assertTrue(s.copy(themeMode = ThemeMode.DARK).isDark(false))
+        assertFalse(s.copy(themeMode = ThemeMode.LIGHT).isDark(true))
+    }
+
+    @Test fun stockGoogleIsTheGoogleIndigoCircleLook() {
+        val s = CustomizationSettings.Default.applyPreset(StylePreset.STOCK_GOOGLE)
+        assertEquals(ColorPalette.GOOGLE_INDIGO, s.colorPalette)
+        assertEquals(KeyShape.CIRCLE, s.keyShape)
+        assertFalse(s.isGlassEnabled)
+        assertEquals(FontChoice.GEOMETRIC, s.fontChoice)
+        assertEquals(StylePreset.STOCK_GOOGLE, s.detectPreset())
+        // The old DYNAMIC look is no longer "stock Google".
+        assertEquals(StylePreset.CUSTOM, s.copy(colorPalette = ColorPalette.DYNAMIC).detectPreset())
+    }
+
+    @Test fun otherPresetsDoNotTouchPhase7Settings() {
+        val custom = CustomizationSettings(
+            numberGrouping = NumberGrouping.LAKH_CRORE, keypadPreset = KeypadPreset.DIALER,
+            keypadHeightScale = 0.9f, isIncognito = true
+        )
+        for (preset in StylePreset.entries) {
+            val s = custom.applyPreset(preset)
+            assertEquals(NumberGrouping.LAKH_CRORE, s.numberGrouping)
+            assertEquals(KeypadPreset.DIALER, s.keypadPreset)
+            assertEquals(0.9f, s.keypadHeightScale, 0f)
+            assertTrue(s.isIncognito)
+        }
+    }
+
+    // ---------------------------------------------------------------- keypad layouts
+
+    @Test fun defaultKeyOrderIsTheTwentyStandardKeys() {
+        assertEquals(
+            listOf("AC", "()", "%", "\u00F7", "7", "8", "9", "\u00D7", "4", "5", "6", m, "1", "2", "3", "+", "0", ".", "BKSP", "="),
+            KeypadLayout.DEFAULT_ORDER
+        )
+        assertEquals(KeypadLayout.COLUMNS * KeypadLayout.ROWS, KeypadLayout.DEFAULT_ORDER.size)
+        assertEquals(20, KeypadLayout.DEFAULT_ORDER.toSet().size)
+    }
+
+    @Test fun everyPresetOrderIsAValidPermutation() {
+        for (order in listOf(KeypadLayout.DEFAULT_ORDER, KeypadLayout.LEFT_HANDED_ORDER, KeypadLayout.DIALER_ORDER)) {
+            assertTrue(KeypadLayout.isValidOrder(order))
+            assertTrue("AC" in order && "=" in order)
+        }
+        for (preset in KeypadPreset.entries) {
+            val order = CustomizationSettings(keypadPreset = preset).resolvedKeyOrder()
+            assertTrue(preset.name, KeypadLayout.isValidOrder(order))
+        }
+    }
+
+    @Test fun leftHandedMirrorsEveryRow() {
+        val rows = KeypadLayout.DEFAULT_ORDER.chunked(4)
+        assertEquals(rows.flatMap { it.reversed() }, KeypadLayout.LEFT_HANDED_ORDER)
+        assertEquals(listOf("=", "BKSP", ".", "0"), KeypadLayout.LEFT_HANDED_ORDER.takeLast(4))
+        assertEquals(listOf("\u00F7", "%", "()", "AC"), KeypadLayout.LEFT_HANDED_ORDER.take(4))
+    }
+
+    @Test fun dialerPutsOneTwoThreeOnTop() {
+        assertEquals(listOf("1", "2", "3", "\u00D7"), KeypadLayout.DIALER_ORDER.slice(4..7))
+        assertEquals(listOf("7", "8", "9", "+"), KeypadLayout.DIALER_ORDER.slice(12..15))
+        assertEquals(KeypadLayout.DEFAULT_ORDER.take(4), KeypadLayout.DIALER_ORDER.take(4))
+        assertEquals(KeypadLayout.DEFAULT_ORDER.takeLast(4), KeypadLayout.DIALER_ORDER.takeLast(4))
+    }
+
+    @Test fun resolvedKeyOrderFollowsThePreset() {
+        val custom = KeypadLayout.DEFAULT_ORDER.reversed()
+        val s = CustomizationSettings(customKeyOrder = custom)
+        assertEquals(KeypadLayout.DEFAULT_ORDER, s.copy(keypadPreset = KeypadPreset.DEFAULT).resolvedKeyOrder())
+        assertEquals(KeypadLayout.LEFT_HANDED_ORDER, s.copy(keypadPreset = KeypadPreset.LEFT_HANDED).resolvedKeyOrder())
+        assertEquals(KeypadLayout.DIALER_ORDER, s.copy(keypadPreset = KeypadPreset.DIALER).resolvedKeyOrder())
+        assertEquals(custom, s.copy(keypadPreset = KeypadPreset.CUSTOM).resolvedKeyOrder())
+    }
+
+    @Test fun brokenCustomOrdersAreRepairedNeverRejected() {
+        val ids = KeypadLayout.DEFAULT_ORDER
+        val broken = listOf(
+            emptyList(),
+            ids.take(19),
+            ids + "EXTRA",
+            ids.map { "7" },
+            ids.map { it.lowercase() },
+            List(20) { "AC" },
+            listOf("x", "y", "z"),
+            ids.drop(1) + "AC" + "AC",
+            ids.map { if (it == "=") "AC" else it },          // "=" replaced by a duplicate "AC"
+            List(500) { "BKSP" }
+        )
+        for (order in broken) {
+            val fixed = CustomizationSettings(keypadPreset = KeypadPreset.CUSTOM, customKeyOrder = order).resolvedKeyOrder()
+            assertTrue("$order -> $fixed", KeypadLayout.isValidOrder(fixed))
+            assertTrue("AC kept in $fixed", "AC" in fixed)
+            assertTrue("= kept in $fixed", "=" in fixed)
+        }
+    }
+
+    @Test fun repairKeepsEveryGoodSlotInPlace() {
+        val damaged = KeypadLayout.DEFAULT_ORDER.toMutableList()
+        damaged[5] = "BOGUS"                 // was "8"
+        damaged[10] = "7"                    // was "6", now a duplicate of the "7" in slot 4
+        val fixed = KeypadLayout.sanitize(damaged)
+        assertTrue(KeypadLayout.isValidOrder(fixed))
+        for (i in damaged.indices) if (i != 5 && i != 10) assertEquals("slot $i", damaged[i], fixed[i])
+        assertEquals(setOf("8", "6"), setOf(fixed[5], fixed[10]))        // the two missing keys filled the two holes
+        assertEquals(listOf("6", "8").sorted(), listOf(fixed[5], fixed[10]).sorted())
+    }
+
+    @Test fun validOrdersAreReturnedUnchanged() {
+        val shuffled = KeypadLayout.DEFAULT_ORDER.shuffled(java.util.Random(3))
+        assertEquals(shuffled, KeypadLayout.sanitize(shuffled))
+        assertEquals(KeypadLayout.DEFAULT_ORDER, KeypadLayout.sanitize(null))
+    }
+
+    @Test fun sanitizeAlwaysYieldsAPermutation() {
+        val random = java.util.Random(99)
+        val pool = KeypadLayout.DEFAULT_ORDER + listOf("", "x", "ac", "AC ", "\u0000", "BKSP", "=", "=")
+        repeat(3_000) {
+            val order = List(random.nextInt(60)) { pool[random.nextInt(pool.size)] }
+            val fixed = KeypadLayout.sanitize(order)
+            assertTrue("$order -> $fixed", KeypadLayout.isValidOrder(fixed))
+            assertEquals(KeypadLayout.sanitize(fixed), fixed)               // idempotent
+        }
+    }
+
+    // ---------------------------------------------------------------- swapKeys
+
+    @Test fun swapKeysSwapsAndSwitchesToCustom() {
+        val s = CustomizationSettings.Default.swapKeys("7", "9")
+        assertEquals(KeypadPreset.CUSTOM, s.keypadPreset)
+        val order = s.resolvedKeyOrder()
+        assertEquals("9", order[4])
+        assertEquals("7", order[6])
+        assertEquals("8", order[5])
+        assertTrue(KeypadLayout.isValidOrder(order))
+        assertEquals(order, s.customKeyOrder)
+    }
+
+    @Test fun swapKeysStartsFromTheLayoutOnScreen() {
+        val s = CustomizationSettings(keypadPreset = KeypadPreset.DIALER).swapKeys("1", "0")
+        val expected = KeypadLayout.DIALER_ORDER.toMutableList().also { it[it.indexOf("1")] = "0"; it[it.lastIndexOf("0")] = "1" }
+        assertEquals(KeypadPreset.CUSTOM, s.keypadPreset)
+        assertEquals(expected, s.resolvedKeyOrder())
+    }
+
+    @Test fun swapKeysIgnoresNonsense() {
+        val base = CustomizationSettings.Default
+        assertEquals(base, base.swapKeys("7", "7"))
+        assertEquals(base, base.swapKeys("7", "nope"))
+        assertEquals(base, base.swapKeys("", "7"))
+        assertEquals(base, base.swapKeys("ac", "7"))
+    }
+
+    @Test fun anyTwoKeysIncludingACAndEqualsCanBeSwapped() {
+        val s = CustomizationSettings.Default.swapKeys("AC", "=")
+        val order = s.resolvedKeyOrder()
+        assertEquals("=", order.first())
+        assertEquals("AC", order.last())
+        assertTrue(KeypadLayout.isValidOrder(order))
+    }
+
+    @Test fun swappingTwiceRestoresTheLayout() {
+        val once = CustomizationSettings.Default.swapKeys("4", "+")
+        val twice = once.swapKeys("4", "+")
+        assertEquals(KeypadLayout.DEFAULT_ORDER, twice.resolvedKeyOrder())
+    }
+
+    @Test fun manyRandomSwapsAlwaysKeepAValidPermutation() {
+        val random = java.util.Random(5)
+        var s = CustomizationSettings.Default
+        repeat(1_000) {
+            val a = KeypadLayout.DEFAULT_ORDER[random.nextInt(20)]
+            val b = KeypadLayout.DEFAULT_ORDER[random.nextInt(20)]
+            s = s.swapKeys(a, b)
+            assertTrue(KeypadLayout.isValidOrder(s.resolvedKeyOrder()))
+        }
+        assertEquals(s, s.withSafeRanges())
+    }
+
+    @Test fun keyIdHelper() {
+        assertTrue(KeypadLayout.isKeyId("AC"))
+        assertTrue(KeypadLayout.isKeyId("\u2212"))
+        assertFalse(KeypadLayout.isKeyId("-"))                       // the id is the typographic minus
+        assertFalse(KeypadLayout.isKeyId(""))
+    }
+
+    // ---------------------------------------------------------------- safe ranges (Phase 7)
+
+    @Test fun keypadHeightScaleLimits() {
+        assertEquals(0.78f..1.05f, KeypadLimits.HEIGHT_SCALE)
+        fun fixed(v: Float) = CustomizationSettings(keypadHeightScale = v).withSafeRanges().keypadHeightScale
+        assertEquals(0.78f, fixed(0.1f), 0f)
+        assertEquals(1.05f, fixed(5f), 0f)
+        assertEquals(0.9f, fixed(0.9f), 0f)
+        assertEquals(1.0f, fixed(Float.NaN), 0f)
+        assertEquals(1.0f, fixed(Float.POSITIVE_INFINITY), 0f)
+        assertEquals(0.78f, fixed(0.78f), 0f)
+        assertEquals(1.05f, fixed(1.05f), 0f)
+    }
+
+    @Test fun withSafeRangesRepairsTheCustomOrder() {
+        val s = CustomizationSettings(customKeyOrder = listOf("junk")).withSafeRanges()
+        assertTrue(KeypadLayout.isValidOrder(s.customKeyOrder))
     }
 }

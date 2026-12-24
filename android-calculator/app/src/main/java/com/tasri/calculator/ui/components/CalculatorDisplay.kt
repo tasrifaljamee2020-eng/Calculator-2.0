@@ -71,6 +71,11 @@ import androidx.compose.ui.unit.sp
 import com.tasri.calculator.CalculatorAction
 import com.tasri.calculator.CalculatorUiState
 import com.tasri.calculator.HistoryEntry
+import com.tasri.calculator.NumberGrouping
+import com.tasri.calculator.engine.formatExpressionForDisplay
+import com.tasri.calculator.engine.formatNumberForDisplay
+import com.tasri.calculator.engine.formattedIndexToRaw
+import com.tasri.calculator.engine.rawIndexToFormatted
 import com.tasri.calculator.ui.theme.calculatorColors
 import com.tasri.calculator.ui.theme.calculatorTextConfig
 import java.text.SimpleDateFormat
@@ -85,9 +90,13 @@ fun CalculatorDisplaySection(
     isCompactHeight: Boolean,
     isUltraLightMode: Boolean,
     isGlassEnabled: Boolean,
+    numberGrouping: NumberGrouping,
+    isIncognito: Boolean,
     onToggleHistory: () -> Unit,
     onSetHistoryOpen: (Boolean) -> Unit,
     onAction: (CalculatorAction) -> Unit,
+    onToggleIncognito: () -> Unit,
+    onOpenUnitConverter: () -> Unit,
     onOpenCustomize: () -> Unit,
     onOpenAboutDialog: () -> Unit,
     modifier: Modifier = Modifier
@@ -111,6 +120,13 @@ fun CalculatorDisplaySection(
         colors.historyBackground.copy(alpha = 0.90f)
     } else {
         colors.historyBackground
+    }
+
+    val formattedExpression = remember(state.expression, numberGrouping) {
+        formatExpressionForDisplay(state.expression, numberGrouping)
+    }
+    val formattedPreview = remember(state.livePreview, numberGrouping) {
+        formatNumberForDisplay(state.livePreview, numberGrouping)
     }
 
     Column(
@@ -150,9 +166,18 @@ fun CalculatorDisplaySection(
             DisplayTopBar(
                 isHistoryOpen = isHistoryOpen,
                 hasHistory = state.history.isNotEmpty(),
+                isIncognito = isIncognito,
                 menuExpanded = menuExpanded,
                 onToggleHistory = onToggleHistory,
                 onMenuExpandedChange = { menuExpanded = it },
+                onOpenUnitConverter = {
+                    menuExpanded = false
+                    onOpenUnitConverter()
+                },
+                onToggleIncognito = {
+                    menuExpanded = false
+                    onToggleIncognito()
+                },
                 onClearHistory = {
                     menuExpanded = false
                     onAction(CalculatorAction.ClearHistory)
@@ -171,6 +196,7 @@ fun CalculatorDisplaySection(
                 if (isHistoryOpen) {
                     HistoryPanel(
                         history = state.history,
+                        numberGrouping = numberGrouping,
                         onSelectEntry = { entry ->
                             onAction(CalculatorAction.SelectHistory(entry))
                         },
@@ -200,6 +226,7 @@ fun CalculatorDisplaySection(
                 ) {
                     HistoryPanel(
                         history = state.history,
+                        numberGrouping = numberGrouping,
                         onSelectEntry = { entry ->
                             onAction(CalculatorAction.SelectHistory(entry))
                         },
@@ -273,10 +300,11 @@ fun CalculatorDisplaySection(
                         horizontalAlignment = Alignment.End
                     ) {
                         Text(
-                            text = state.expression,
+                            text = formattedExpression,
                             fontSize = if (isCompactHeight) 18.sp else 24.sp,
                             fontFamily = textConfig.displayFontFamily,
                             fontWeight = FontWeight.Normal,
+                            style = TextStyle(fontFeatureSettings = textConfig.numberFeatureSettings),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -285,8 +313,8 @@ fun CalculatorDisplaySection(
                         )
                         Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 6.dp))
                         Text(
-                            text = state.livePreview,
-                            fontSize = if (isCompactHeight) 36.sp else 52.sp,
+                            text = formattedPreview,
+                            fontSize = if (isCompactHeight) 36.sp else 56.sp,
                             fontFamily = textConfig.displayFontFamily,
                             fontWeight = textConfig.displayFontWeight,
                             letterSpacing = textConfig.displayLetterSpacing,
@@ -300,19 +328,21 @@ fun CalculatorDisplaySection(
                     }
                 } else {
                     InteractiveExpressionText(
-                        expression = state.expression,
-                        cursorPosition = state.cursorPosition,
+                        rawExpression = state.expression,
+                        formattedExpression = formattedExpression,
+                        rawCursorPosition = state.cursorPosition,
+                        numberGrouping = numberGrouping,
                         isCompactHeight = isCompactHeight,
                         isHistoryOpen = isHistoryOpen,
                         isUltraLightMode = isUltraLightMode,
-                        onMoveCursor = { pos -> onAction(CalculatorAction.MoveCursor(pos)) },
+                        onMoveCursor = { rawPos -> onAction(CalculatorAction.MoveCursor(rawPos)) },
                         onLongPress = openCopyPasteMenu,
                         modifier = Modifier.fillMaxWidth()
                     )
 
                     Spacer(modifier = Modifier.height(if (isCompactHeight) 2.dp else 6.dp))
 
-                    val previewHeight = if (isCompactHeight) 28.dp else 40.dp
+                    val previewHeight = if (isCompactHeight) 28.dp else 42.dp
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -333,11 +363,11 @@ fun CalculatorDisplaySection(
                                 )
                             }
 
-                            state.livePreview.isNotEmpty() -> {
+                            formattedPreview.isNotEmpty() -> {
                                 Text(
-                                    text = state.livePreview,
+                                    text = formattedPreview,
                                     color = colors.previewText,
-                                    fontSize = if (isCompactHeight) 22.sp else 30.sp,
+                                    fontSize = if (isCompactHeight) 22.sp else 32.sp,
                                     fontFamily = textConfig.displayFontFamily,
                                     fontWeight = textConfig.displayFontWeight,
                                     letterSpacing = textConfig.displayLetterSpacing,
@@ -366,6 +396,7 @@ fun CalculatorDisplaySection(
                         DropdownMenuItem(
                             text = { Text("Copy") },
                             onClick = {
+                                // Always copy raw unformatted text (no grouping separators).
                                 val raw = if (showResultMode) {
                                     state.livePreview
                                 } else {
@@ -400,9 +431,12 @@ fun CalculatorDisplaySection(
 private fun DisplayTopBar(
     isHistoryOpen: Boolean,
     hasHistory: Boolean,
+    isIncognito: Boolean,
     menuExpanded: Boolean,
     onToggleHistory: () -> Unit,
     onMenuExpandedChange: (Boolean) -> Unit,
+    onOpenUnitConverter: () -> Unit,
+    onToggleIncognito: () -> Unit,
     onClearHistory: () -> Unit,
     onOpenCustomize: () -> Unit,
     onOpenAboutDialog: () -> Unit
@@ -416,25 +450,45 @@ private fun DisplayTopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            onClick = onToggleHistory,
-            shape = CircleShape,
-            color = if (isHistoryOpen) colors.operatorContainer else Color.Transparent,
-            contentColor = if (isHistoryOpen) {
-                colors.operatorContent
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                modifier = Modifier.size(40.dp),
-                contentAlignment = Alignment.Center
+            Surface(
+                onClick = onToggleHistory,
+                shape = CircleShape,
+                color = if (isHistoryOpen) colors.operatorContainer else Color.Transparent,
+                contentColor = if (isHistoryOpen) {
+                    colors.operatorContent
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
             ) {
-                Icon(
-                    imageVector = CalculatorIcons.History,
-                    contentDescription = if (isHistoryOpen) "Close history" else "Open history",
-                    modifier = Modifier.size(22.dp)
-                )
+                Box(
+                    modifier = Modifier.size(40.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = CalculatorIcons.History,
+                        contentDescription = if (isHistoryOpen) "Close history" else "Open history",
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+
+            // Subtle indicator shown ONLY when Incognito mode is active.
+            if (isIncognito) {
+                Surface(
+                    shape = CircleShape,
+                    color = colors.operatorContainer.copy(alpha = 0.72f),
+                    contentColor = colors.operatorContent
+                ) {
+                    Text(
+                        text = "Incognito",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
         }
 
@@ -452,6 +506,16 @@ private fun DisplayTopBar(
                 onDismissRequest = { onMenuExpandedChange(false) },
                 shape = RoundedCornerShape(16.dp)
             ) {
+                DropdownMenuItem(
+                    text = { Text("Unit converter") },
+                    onClick = onOpenUnitConverter
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(if (isIncognito) "Turn off incognito" else "Incognito mode")
+                    },
+                    onClick = onToggleIncognito
+                )
                 DropdownMenuItem(
                     text = { Text("Customize") },
                     onClick = onOpenCustomize
@@ -474,6 +538,7 @@ private fun DisplayTopBar(
 @Composable
 private fun HistoryPanel(
     history: List<HistoryEntry>,
+    numberGrouping: NumberGrouping,
     onSelectEntry: (HistoryEntry) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -513,6 +578,12 @@ private fun HistoryPanel(
             } else {
                 null
             }
+            val formattedExpr = remember(entry.expression, numberGrouping) {
+                formatExpressionForDisplay(entry.expression, numberGrouping)
+            }
+            val formattedRes = remember(entry.result, numberGrouping) {
+                formatNumberForDisplay(entry.result, numberGrouping)
+            }
 
             Column(modifier = Modifier.fillMaxWidth()) {
                 if (currentLabel != nextLabel) {
@@ -533,7 +604,7 @@ private fun HistoryPanel(
                     horizontalAlignment = Alignment.End
                 ) {
                     Text(
-                        text = entry.expression,
+                        text = formattedExpr,
                         fontSize = 20.sp,
                         fontFamily = textConfig.displayFontFamily,
                         style = TextStyle(fontFeatureSettings = textConfig.numberFeatureSettings),
@@ -544,7 +615,7 @@ private fun HistoryPanel(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = entry.result,
+                        text = formattedRes,
                         fontSize = 28.sp,
                         fontFamily = textConfig.displayFontFamily,
                         fontWeight = textConfig.displayFontWeight,
@@ -563,8 +634,10 @@ private fun HistoryPanel(
 
 @Composable
 private fun InteractiveExpressionText(
-    expression: String,
-    cursorPosition: Int,
+    rawExpression: String,
+    formattedExpression: String,
+    rawCursorPosition: Int,
+    numberGrouping: NumberGrouping,
     isCompactHeight: Boolean,
     isHistoryOpen: Boolean,
     isUltraLightMode: Boolean,
@@ -579,7 +652,7 @@ private fun InteractiveExpressionText(
     var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
 
     val cursorAlpha = remember { Animatable(1f) }
-    LaunchedEffect(expression, cursorPosition, isUltraLightMode) {
+    LaunchedEffect(rawExpression, rawCursorPosition, isUltraLightMode) {
         cursorAlpha.snapTo(1f)
         if (isUltraLightMode) return@LaunchedEffect
         val deadlineNanos = System.nanoTime() + 10_000_000_000L
@@ -600,8 +673,8 @@ private fun InteractiveExpressionText(
     val candidateSizes: List<TextUnit> = remember(isCompactHeight, isHistoryOpen) {
         when {
             isCompactHeight -> listOf(34.sp, 28.sp, 24.sp)
-            isHistoryOpen -> listOf(46.sp, 38.sp, 32.sp, 26.sp)
-            else -> listOf(60.sp, 50.sp, 42.sp, 34.sp, 28.sp)
+            isHistoryOpen -> listOf(48.sp, 40.sp, 32.sp, 26.sp)
+            else -> listOf(66.sp, 54.sp, 44.sp, 36.sp, 28.sp)
         }
     }
 
@@ -610,7 +683,7 @@ private fun InteractiveExpressionText(
         contentAlignment = Alignment.CenterEnd
     ) {
         val availableWidthPx = constraints.maxWidth
-        val displayText = expression
+        val displayText = formattedExpression
 
         val chosenFontSize = remember(
             displayText,
@@ -638,14 +711,17 @@ private fun InteractiveExpressionText(
             }
         }
 
-        val clampedCursor = cursorPosition.coerceIn(0, displayText.length)
+        val formattedCursor = remember(rawExpression, rawCursorPosition, numberGrouping) {
+            rawIndexToFormatted(rawExpression, rawCursorPosition, numberGrouping)
+                .coerceIn(0, displayText.length)
+        }
 
-        LaunchedEffect(displayText, clampedCursor, textLayoutResult) {
+        LaunchedEffect(displayText, formattedCursor, textLayoutResult) {
             val layout = textLayoutResult ?: return@LaunchedEffect
             if (displayText.isEmpty()) {
                 scrollState.scrollTo(0)
             } else {
-                val cursorRect = layout.getCursorRect(clampedCursor)
+                val cursorRect = layout.getCursorRect(formattedCursor)
                 val targetScroll = (cursorRect.right.toInt() - availableWidthPx / 2)
                     .coerceIn(0, scrollState.maxValue)
                 scrollState.animateScrollTo(targetScroll)
@@ -687,14 +763,19 @@ private fun InteractiveExpressionText(
                     softWrap = false,
                     onTextLayout = { textLayoutResult = it },
                     modifier = Modifier
-                        .pointerInput(displayText) {
+                        .pointerInput(rawExpression, displayText, numberGrouping) {
                             detectTapGestures(
                                 onTap = { offset ->
                                     val layout = textLayoutResult ?: return@detectTapGestures
-                                    val tappedIndex = layout
+                                    val tappedFormatted = layout
                                         .getOffsetForPosition(offset)
                                         .coerceIn(0, displayText.length)
-                                    onMoveCursor(tappedIndex)
+                                    val tappedRaw = formattedIndexToRaw(
+                                        rawExpression,
+                                        tappedFormatted,
+                                        numberGrouping
+                                    )
+                                    onMoveCursor(tappedRaw)
                                 },
                                 onLongPress = { onLongPress() }
                             )
@@ -702,7 +783,7 @@ private fun InteractiveExpressionText(
                         .drawWithContent {
                             drawContent()
                             val layout = textLayoutResult ?: return@drawWithContent
-                            val rect = layout.getCursorRect(clampedCursor)
+                            val rect = layout.getCursorRect(formattedCursor)
                             val strokePx = 2.dp.toPx()
                             val x = rect.left.coerceIn(strokePx / 2f, size.width - strokePx / 2f)
                             drawLine(

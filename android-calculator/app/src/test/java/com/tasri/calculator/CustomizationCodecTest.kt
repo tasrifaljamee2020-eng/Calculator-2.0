@@ -17,7 +17,8 @@ class CustomizationCodecTest {
     private val allKeys = setOf(
         "theme_mode", "key_shape", "color_palette", "font_choice", "tabular_numbers", "ultra_light_mode",
         "style_preset", "glass_enabled", "glass_blur_radius", "glass_vibrancy", "glass_opacity", "backdrop_dim",
-        "has_custom_wallpaper", "wallpaper_version", "custom_font_name", "custom_font_version", "custom_font_scope"
+        "has_custom_wallpaper", "wallpaper_version", "custom_font_name", "custom_font_version", "custom_font_scope",
+        "number_grouping", "keypad_preset", "custom_key_order", "keypad_height_scale", "incognito"
     )
 
     private val everything = CustomizationSettings(
@@ -26,7 +27,9 @@ class CustomizationCodecTest {
         stylePreset = StylePreset.CUSTOM, isGlassEnabled = false,
         glassBlurRadius = 7.5f, glassVibrancy = 2.25f, glassOpacity = 0.6f, backdropDim = 0.8f,
         hasCustomWallpaper = true, wallpaperVersion = 1_700_000_000_123L,
-        customFontName = "Fira Code", customFontVersion = 1_700_000_000_456L, customFontScope = CustomFontScope.EVERYWHERE
+        customFontName = "Fira Code", customFontVersion = 1_700_000_000_456L, customFontScope = CustomFontScope.EVERYWHERE,
+        numberGrouping = NumberGrouping.LAKH_CRORE, keypadPreset = KeypadPreset.CUSTOM,
+        customKeyOrder = KeypadLayout.DEFAULT_ORDER.reversed(), keypadHeightScale = 0.85f, isIncognito = true
     )
 
     // ---------------------------------------------------------------- round trips
@@ -42,6 +45,10 @@ class CustomizationCodecTest {
         for (b in listOf(true, false)) assertEquals(b, roundTrip(CustomizationSettings(isGlassEnabled = b)).isGlassEnabled)
         for (b in listOf(true, false)) assertEquals(b, roundTrip(CustomizationSettings(hasCustomWallpaper = b)).hasCustomWallpaper)
         for (s in CustomFontScope.entries) assertEquals(s, roundTrip(CustomizationSettings(customFontScope = s)).customFontScope)
+        for (g in NumberGrouping.entries) assertEquals(g, roundTrip(CustomizationSettings(numberGrouping = g)).numberGrouping)
+        for (k in KeypadPreset.entries) assertEquals(k, roundTrip(CustomizationSettings(keypadPreset = k)).keypadPreset)
+        for (b in listOf(true, false)) assertEquals(b, roundTrip(CustomizationSettings(isIncognito = b)).isIncognito)
+        for (p in ColorPalette.entries) assertEquals(p, roundTrip(CustomizationSettings(colorPalette = p)).colorPalette)
     }
 
     @Test fun fullSettingsRoundTrip() {
@@ -300,5 +307,88 @@ class CustomizationCodecTest {
             )
             assertEquals(s, roundTrip(s))
         }
+    }
+
+    // ================================================================ Phase 7
+
+    private fun decodeOne(key: String, text: String?) = CustomizationCodec.decode { if (it == key) text else null }
+
+    @Test fun settingsSavedBeforePhase7GetPhase7Defaults() {
+        val phase6 = CustomizationCodec.encode(everything).filterKeys {
+            it !in setOf("number_grouping", "keypad_preset", "custom_key_order", "keypad_height_scale", "incognito")
+        }
+        val s = CustomizationCodec.decode { phase6[it] }
+        assertEquals(NumberGrouping.NONE, s.numberGrouping)
+        assertEquals(KeypadPreset.DEFAULT, s.keypadPreset)
+        assertEquals(KeypadLayout.DEFAULT_ORDER, s.customKeyOrder)
+        assertEquals(1.0f, s.keypadHeightScale, 0f)
+        assertFalse(s.isIncognito)
+        // ...and nothing from the earlier phases was lost.
+        assertEquals(everything.copy(numberGrouping = NumberGrouping.NONE, keypadPreset = KeypadPreset.DEFAULT,
+            customKeyOrder = KeypadLayout.DEFAULT_ORDER, keypadHeightScale = 1.0f, isIncognito = false), s)
+    }
+
+    @Test fun customKeyOrderIsStoredAsACommaSeparatedList() {
+        val e = CustomizationCodec.encode(CustomizationSettings.Default)
+        assertEquals("AC,(),%,\u00F7,7,8,9,\u00D7,4,5,6,\u2212,1,2,3,+,0,.,BKSP,=", e["custom_key_order"])
+        assertEquals(KeypadLayout.DEFAULT_ORDER, CustomizationCodec.decode { e[it] }.customKeyOrder)
+    }
+
+    @Test fun customKeyOrderRoundTripsForManyLayouts() {
+        val random = java.util.Random(8)
+        repeat(300) {
+            val order = KeypadLayout.DEFAULT_ORDER.shuffled(random)
+            val s = CustomizationSettings(keypadPreset = KeypadPreset.CUSTOM, customKeyOrder = order)
+            assertEquals(order, roundTrip(s).customKeyOrder)
+        }
+    }
+
+    @Test fun damagedKeyOrdersAreRepairedOnDecode() {
+        for (text in listOf("", "AC", "x,y,z", ",,,,,", "AC,AC,AC", "ac,()", "7,7,7,7", "AC,(),%,\u00F7,7,8,9,\u00D7,4,5,6,\u2212,1,2,3,+,0,.,BKSP", "a".repeat(10_000))) {
+            val s = decodeOne("custom_key_order", text)
+            assertTrue("'$text' -> ${s.customKeyOrder}", KeypadLayout.isValidOrder(s.customKeyOrder))
+        }
+        assertEquals(KeypadLayout.DEFAULT_ORDER, decodeOne("custom_key_order", null).customKeyOrder)
+        // a nearly valid list keeps its arrangement
+        val almost = "7,AC,(),%,\u00F7,8,9,\u00D7,4,5,6,\u2212,1,2,3,+,0,.,BKSP"        // "=" missing, 19 items
+        val fixed = decodeOne("custom_key_order", almost).customKeyOrder
+        assertEquals("7", fixed[0])
+        assertEquals("AC", fixed[1])
+        assertEquals("=", fixed[19])
+    }
+
+    @Test fun outOfRangeOrBrokenKeyOrderIsNeverEncoded() {
+        val e = CustomizationCodec.encode(CustomizationSettings(customKeyOrder = listOf("junk", "AC")))
+        assertTrue(KeypadLayout.isValidOrder(e.getValue("custom_key_order").split(',')))
+    }
+
+    @Test fun keypadHeightScaleIsClamped() {
+        assertEquals(0.78f, decodeOne("keypad_height_scale", "0.1").keypadHeightScale, 0f)
+        assertEquals(1.05f, decodeOne("keypad_height_scale", "9").keypadHeightScale, 0f)
+        assertEquals(0.9f, decodeOne("keypad_height_scale", "0.9").keypadHeightScale, 0f)
+        for (bad in listOf("NaN", "Infinity", "-Infinity", "abc", "", "1,0")) {
+            assertEquals("'$bad'", 1.0f, decodeOne("keypad_height_scale", bad).keypadHeightScale, 0f)
+        }
+        assertEquals("0.78", CustomizationCodec.encode(CustomizationSettings(keypadHeightScale = -3f))["keypad_height_scale"])
+        assertEquals("1.05", CustomizationCodec.encode(CustomizationSettings(keypadHeightScale = 3f))["keypad_height_scale"])
+    }
+
+    @Test fun phase7EnumsAndFlagsFallBackOnGarbage() {
+        assertEquals(NumberGrouping.NONE, decodeOne("number_grouping", "INDIAN").numberGrouping)
+        assertEquals(NumberGrouping.NONE, decodeOne("number_grouping", "lakh_crore").numberGrouping)
+        assertEquals(KeypadPreset.DEFAULT, decodeOne("keypad_preset", "RIGHT").keypadPreset)
+        assertFalse(decodeOne("incognito", "1").isIncognito)
+        assertFalse(decodeOne("incognito", "TRUE").isIncognito)
+        assertTrue(decodeOne("incognito", "true").isIncognito)
+        assertEquals(ColorPalette.DYNAMIC, decodeOne("color_palette", "GOOGLE_BLUE").colorPalette)
+        assertEquals(ColorPalette.GOOGLE_INDIGO, decodeOne("color_palette", "GOOGLE_INDIGO").colorPalette)
+    }
+
+    @Test fun encodedValuesOfPhase7() {
+        val e = CustomizationCodec.encode(everything)
+        assertEquals("LAKH_CRORE", e["number_grouping"])
+        assertEquals("CUSTOM", e["keypad_preset"])
+        assertEquals("0.85", e["keypad_height_scale"])
+        assertEquals("true", e["incognito"])
     }
 }

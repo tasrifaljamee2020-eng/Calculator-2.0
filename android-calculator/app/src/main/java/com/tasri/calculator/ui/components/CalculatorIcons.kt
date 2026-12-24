@@ -9,12 +9,10 @@ import androidx.compose.ui.unit.dp
 /**
  * The only icons the calculator uses, as 24dp [ImageVector]s.
  *
- * Replaces `androidx.compose.material:material-icons-extended` (thousands of icon classes) with five small,
+ * Replaces `androidx.compose.material:material-icons-extended` (thousands of icon classes) with six small,
  * lazily built vectors. Path data is the standard Material Icons geometry (Rounded for History, MoreVert,
- * UnfoldLess and UnfoldMore; Outlined for Backspace). Fills are opaque black: the `Icon` composable tints
- * them with its `tint` / `LocalContentColor`, exactly like the library icons.
- *
- * Usage: `Icon(CalculatorIcons.Backspace, contentDescription = "Delete")`
+ * UnfoldLess, UnfoldMore, and SwapVert; Outlined for Backspace). Fills are opaque black: the `Icon` composable
+ * tints them with its `tint` / `LocalContentColor`, exactly like the library icons.
  */
 object CalculatorIcons {
 
@@ -68,6 +66,14 @@ object CalculatorIcons {
                 "c-.39-.39-1.02-.39-1.41 0L8.12 6.88c-.39.39-.39 1.02 0 1.41.39.39 1.02.39 1.41 0L12 5.83z" +
                 "m0 12.34l-2.46-2.46c-.39-.39-1.02-.39-1.41 0-.39.39-.39 1.02 0 1.41l3.17 3.18" +
                 "c.39.39 1.02.39 1.41 0l3.17-3.17c.39-.39.39-1.02 0-1.41-.39-.39-1.02-.39-1.41 0L12 18.17z"
+        )
+    }
+
+    /** Vertical swap arrows for the unit converter. */
+    val SwapVert: ImageVector by lazy {
+        icon(
+            name = "CalculatorIcons.SwapVert",
+            pathData = "M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z"
         )
     }
 

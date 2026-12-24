@@ -18,7 +18,9 @@ data class CalculatorUiState(
     val angleMode: AngleMode = AngleMode.DEG,
     val isInverse: Boolean = false,
     val isScientificExpanded: Boolean = false,
-    val history: List<HistoryEntry> = emptyList()
+    val history: List<HistoryEntry> = emptyList(),
+    /** True while incognito is on: results are shown as usual but never recorded in history. */
+    val isIncognito: Boolean = false
 )
 
 sealed interface CalculatorAction {
@@ -34,4 +36,10 @@ sealed interface CalculatorAction {
     data object ClearHistory : CalculatorAction
     /** Clipboard text; cleaned by `PasteSanitizer` and inserted at the cursor (or replaces a shown result). */
     data class PasteText(val rawText: String) : CalculatorAction
+
+    /**
+     * Turns incognito on or off. [CalculatorViewModel] sends this by itself whenever the persisted
+     * `isIncognito` setting changes, so the UI only has to flip the setting.
+     */
+    data class SetIncognito(val enabled: Boolean) : CalculatorAction
 }
