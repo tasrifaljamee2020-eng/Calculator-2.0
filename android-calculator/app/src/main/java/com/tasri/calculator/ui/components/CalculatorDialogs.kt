@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -92,8 +93,15 @@ fun CustomizationSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val scope = rememberCoroutineScope()
     val scrollState = rememberScrollState()
+
+    // Fixed tab body height clamped to screen height so switching tabs or toggling glass never jumps.
+    val reservedHeightDp = 180
+    val maxBodyHeightDp = (configuration.screenHeightDp - reservedHeightDp).coerceAtLeast(140)
+    val tabBodyHeight = (configuration.screenHeightDp * 0.56f).dp
+        .coerceIn(140.dp, minOf(470.dp, maxBodyHeightDp.dp))
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showSwapDialog by rememberSaveable { mutableStateOf(false) }
@@ -216,10 +224,11 @@ fun CustomizationSheet(
                 }
             }
 
-            // Scrollable active tab content
+            // Fixed-height scrollable active tab body (zero jump on tab switch or toggle)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(tabBodyHeight)
                     .verticalScroll(scrollState)
                     .padding(horizontal = 20.dp, vertical = 18.dp)
                     .padding(bottom = 12.dp),

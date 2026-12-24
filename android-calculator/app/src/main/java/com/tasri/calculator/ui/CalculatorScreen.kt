@@ -2,6 +2,14 @@ package com.tasri.calculator.ui
 
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -366,21 +374,55 @@ fun CalculatorScreen(
                 }
             }
         }
-    }
 
-    if (showUnitConverter) {
-        UnitConverterSheet(
-            keyShape = safeSettings.keyShape,
-            isUltraLightMode = isUltraLightMode,
-            numberGrouping = safeSettings.numberGrouping,
-            glassBackdrop = glassBackdrop,
-            backdropDim = safeSettings.backdropDim,
-            onSendToCalculator = { rawValue ->
-                viewModel.onAction(CalculatorAction.PasteText(rawValue))
-                showUnitConverter = false
-            },
-            onDismiss = { showUnitConverter = false }
-        )
+        // Full-screen Unit Converter overlay (rendered directly inside the root Box for seamless glass)
+        if (isUltraLightMode) {
+            if (showUnitConverter) {
+                UnitConverterSheet(
+                    keyShape = safeSettings.keyShape,
+                    isUltraLightMode = true,
+                    numberGrouping = safeSettings.numberGrouping,
+                    glassBackdrop = null,
+                    backdropDim = safeSettings.backdropDim,
+                    onSendToCalculator = { rawValue ->
+                        viewModel.onAction(CalculatorAction.PasteText(rawValue))
+                        showUnitConverter = false
+                    },
+                    onDismiss = { showUnitConverter = false }
+                )
+            }
+        } else {
+            AnimatedVisibility(
+                visible = showUnitConverter,
+                enter = fadeIn(animationSpec = tween(durationMillis = 200)) + slideInVertically(
+                    initialOffsetY = { it / 10 },
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ),
+                exit = fadeOut(animationSpec = tween(durationMillis = 150)) + slideOutVertically(
+                    targetOffsetY = { it / 10 },
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                )
+            ) {
+                UnitConverterSheet(
+                    keyShape = safeSettings.keyShape,
+                    isUltraLightMode = false,
+                    numberGrouping = safeSettings.numberGrouping,
+                    glassBackdrop = glassBackdrop,
+                    backdropDim = safeSettings.backdropDim,
+                    onSendToCalculator = { rawValue ->
+                        viewModel.onAction(CalculatorAction.PasteText(rawValue))
+                        showUnitConverter = false
+                    },
+                    onDismiss = { showUnitConverter = false }
+                )
+            }
+        }
     }
 
     if (showCustomizationSheet) {

@@ -9,10 +9,10 @@ import androidx.compose.ui.unit.dp
 /**
  * The only icons the calculator uses, as 24dp [ImageVector]s.
  *
- * Replaces `androidx.compose.material:material-icons-extended` (thousands of icon classes) with six small,
+ * Replaces `androidx.compose.material:material-icons-extended` (thousands of icon classes) with seven small,
  * lazily built vectors. Path data is the standard Material Icons geometry (Rounded for History, MoreVert,
- * UnfoldLess, UnfoldMore, and SwapVert; Outlined for Backspace). Fills are opaque black: the `Icon` composable
- * tints them with its `tint` / `LocalContentColor`, exactly like the library icons.
+ * UnfoldLess, UnfoldMore, SwapVert, and Close; Outlined for Backspace). Fills are opaque black: the `Icon`
+ * composable tints them with its `tint` / `LocalContentColor`, exactly like the library icons.
  */
 object CalculatorIcons {
 
@@ -74,6 +74,14 @@ object CalculatorIcons {
         icon(
             name = "CalculatorIcons.SwapVert",
             pathData = "M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z"
+        )
+    }
+
+    /** Clean X close icon for dismissing full-screen overlays. */
+    val Close: ImageVector by lazy {
+        icon(
+            name = "CalculatorIcons.Close",
+            pathData = "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
         )
     }
 
