@@ -18,8 +18,8 @@ android {
         applicationId = "com.tasri.calculator"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.7.0"
+        versionCode = 3
+        versionName = "0.8.0"
     }
 
     buildTypes {
@@ -72,6 +72,10 @@ dependencies {
 
     // Local-only storage (calculation history + customization). No network libraries anywhere.
     implementation("androidx.datastore:datastore-preferences:1.3.0")
+
+    // Installs the Baseline Profile (src/main/baseline-prof.txt) on the first launch. Sideloaded APKs have no Play
+    // delivery, so without this the profile would sit unused inside the APK. Adds no permissions.
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     testImplementation("junit:junit:4.13.2")
 }

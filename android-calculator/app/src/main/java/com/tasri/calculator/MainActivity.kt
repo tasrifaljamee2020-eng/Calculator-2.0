@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -31,6 +32,8 @@ import android.graphics.Color as AndroidColor
  *  2. System bars and window background always follow the *resolved* theme (see [isDark] / [isPitchBlack]).
  *  3. The expensive one-time math constants are warmed up on a background thread so the first keystroke
  *     is not the one that pays for them.
+ *  4. (Phase 8) The activity reports "fully drawn" as soon as the saved settings are known and the real UI starts
+ *     composing, so logcat's "Fully drawn" time and Macrobenchmark's TTFD measure the keypad, not the blank window.
  *
  * Calls the Phase 2 UI directly (no intermediate entry-point file):
  *
@@ -54,6 +57,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             val loaded by store.settings.collectAsStateWithLifecycle()
             val settings = loaded
+
+            // Read the State (`loaded`), not the copied `settings` value: the predicate is watched by a snapshot
+            // observer, and a captured plain value would never change, so "fully drawn" would never be reported.
+            ReportDrawnWhen { loaded != null }
+
             val systemDark = isSystemInDarkTheme()
             val darkTheme = settings?.isDark(systemDark) ?: systemDark
             val pitchBlack = settings?.isPitchBlack ?: false
