@@ -1,4 +1,4 @@
-HSPLcom/tasri/calculator/**;**
+HSPLcom/tasri/calculator/**;->**(**)**
 Lcom/tasri/calculator/MainActivity;
 Lcom/tasri/calculator/MainActivityKt;
 Lcom/tasri/calculator/PreferencesStore;
