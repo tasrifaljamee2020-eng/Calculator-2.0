@@ -83,7 +83,7 @@ object FinanceEngine {
         termMonths: Int,
     ): LoanResult {
         require(principal.signum() > 0) { "Principal must be greater than 0" }
-        require(annualRatePercent.signum() >= 0) { "Interest rate cannot be negative" }
+        require(annualRatePercent.signum() >= 0)`n        require(annualRatePercent <= java.math.BigDecimal("100000")) { "Interest rate is too large" } { "Interest rate cannot be negative" }
         require(termMonths in 1..MAX_TERM_MONTHS) { "Term must be 1 to $MAX_TERM_MONTHS months" }
 
         val months = BigDecimal(termMonths)
