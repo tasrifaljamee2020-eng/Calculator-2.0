@@ -1,4 +1,5 @@
-HSPLcom/tasri/calculator/MainActivity;->**(**)**
+HSPLcom/tasri/calculator/MainActivity;->onCreate(Landroid/os/Bundle;)V
+Lcom/tasri/calculator/MainActivity;
 Lcom/tasri/calculator/PreferencesStore;
 Lcom/tasri/calculator/CustomizationContractKt;
 Lcom/tasri/calculator/CustomizationSettings;
