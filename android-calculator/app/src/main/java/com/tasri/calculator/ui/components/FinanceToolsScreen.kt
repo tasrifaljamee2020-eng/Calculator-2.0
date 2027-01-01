@@ -1,3 +1,4 @@
+// === ui\components\FinanceToolsScreen.kt ===
 package com.tasri.calculator.ui.components
 
 import androidx.activity.compose.BackHandler
@@ -64,6 +65,7 @@ import com.tasri.calculator.engine.formatNumberForDisplay
 import com.tasri.calculator.ui.theme.calculatorColors
 import com.tasri.calculator.ui.theme.calculatorTextConfig
 import java.math.BigDecimal
+import java.math.RoundingMode
 
 private enum class FinanceTab(val title: String) {
     LOAN("Loan / EMI"),
@@ -387,6 +389,12 @@ private fun LoanTabContent(
             val interestColor = MaterialTheme.colorScheme.tertiary
             val principalWeight = result.principalPercent.toFloat().coerceAtLeast(0f)
             val interestWeight = result.interestPercent.toFloat().coerceAtLeast(0f)
+            val principalPctRounded = result.principalPercent
+                .setScale(1, RoundingMode.HALF_UP)
+                .coerceIn(BigDecimal.ZERO, BigDecimal("100.0"))
+            val interestPctRounded = (BigDecimal("100.0") - principalPctRounded)
+                .setScale(1, RoundingMode.HALF_UP)
+                .coerceIn(BigDecimal.ZERO, BigDecimal("100.0"))
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
@@ -438,11 +446,11 @@ private fun LoanTabContent(
                     ) {
                         SplitLegendItem(
                             color = principalColor,
-                            label = "Principal ${result.principalPercentDisplay}%"
+                            label = "Principal ${principalPctRounded.toPlainString()}%"
                         )
                         SplitLegendItem(
                             color = interestColor,
-                            label = "Interest ${result.interestPercentDisplay}%"
+                            label = "Interest ${interestPctRounded.toPlainString()}%"
                         )
                     }
                 }
@@ -856,7 +864,10 @@ private fun SplitLegendItem(
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

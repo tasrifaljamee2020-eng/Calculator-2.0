@@ -15,6 +15,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -128,6 +129,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+private object LockSession {
+    @Volatile var authenticatedInThisProcess = false
+}
+
 private val MATH_ACCESSORY_KEYS = listOf(
     "+", "\u2212", "\u00D7", "\u00F7", "^", "(", ")", "\u221A", "\u03C0", "="
 )
@@ -171,17 +176,19 @@ fun CalculatorScreen(
     val isStockGoogle = safeSettings.stylePreset == StylePreset.STOCK_GOOGLE
 
     // ---- Biometric / Device Credential App Lock (platform APIs only) ----
-    var isLocked by rememberSaveable {
+    var isLocked by remember {
         mutableStateOf(
-            safeSettings.isBiometricLockEnabled && canAuthenticateWithDeviceOrBiometric(context)
+            safeSettings.isBiometricLockEnabled &&
+                !LockSession.authenticatedInThisProcess &&
+                canAuthenticateWithDeviceOrBiometric(context)
         )
     }
     var lockErrorMessage by remember { mutableStateOf<String?>(null) }
     var isAuthenticating by remember { mutableStateOf(false) }
-    var shouldAutoPromptUnlock by rememberSaveable { mutableStateOf(isLocked) }
+    var shouldAutoPromptUnlock by remember { mutableStateOf(isLocked) }
     var activeCancellationSignal by remember { mutableStateOf<CancellationSignal?>(null) }
     var wasStopped by rememberSaveable { mutableStateOf(false) }
-    var didEvaluateInitialLock by rememberSaveable { mutableStateOf(false) }
+    var didEvaluateInitialLock by remember { mutableStateOf(false) }
 
     val currentLockEnabled by rememberUpdatedState(safeSettings.isBiometricLockEnabled)
     val currentIsAuthenticating by rememberUpdatedState(isAuthenticating)
@@ -217,12 +224,14 @@ fun CalculatorScreen(
                             onCreateSignal = { activeCancellationSignal = it },
                             onLaunchLegacyIntent = { intent -> legacyCredentialLauncher.launch(intent) },
                             onSuccess = {
+                                LockSession.authenticatedInThisProcess = true
                                 activeCancellationSignal = null
                                 isAuthenticating = false
                                 isLocked = false
                                 lockErrorMessage = null
                             },
                             onUnavailable = {
+                                LockSession.authenticatedInThisProcess = true
                                 activeCancellationSignal = null
                                 isAuthenticating = false
                                 isLocked = false
@@ -250,6 +259,7 @@ fun CalculatorScreen(
     // Handle initial load / toggling biometric lock off or on.
     LaunchedEffect(safeSettings.isBiometricLockEnabled) {
         if (!safeSettings.isBiometricLockEnabled) {
+            LockSession.authenticatedInThisProcess = false
             activeCancellationSignal?.cancel()
             activeCancellationSignal = null
             isAuthenticating = false
@@ -430,6 +440,7 @@ fun CalculatorScreen(
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val isCompactHeight = isLandscape && configuration.screenHeightDp < 480
     val isWidePortrait = !isLandscape && configuration.screenWidthDp >= 540
+    val isNarrowFloating = configuration.screenWidthDp < 350 || (!isLandscape && configuration.screenHeightDp < 560)
     val canHandleKeys = !isAnyOverlayOpen && !isSoftInputFocused
     val isDarkSurface = colors.displayBackground.luminance() < 0.5f
     val scrimBaseColor = if (isDarkSurface) Color.Black else MaterialTheme.colorScheme.surface
@@ -519,12 +530,18 @@ fun CalculatorScreen(
             }
         }
 
+        val showAccessoryStrip = safeSettings.isSoftKeyboardEnabled && isImeVisible && !isAnyOverlayOpen
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
                 .imePadding()
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = if (showAccessoryStrip) 50.dp else 0.dp)
+            ) {
             if (isLandscape) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     CalculatorDisplaySection(
@@ -562,12 +579,16 @@ fun CalculatorScreen(
                             keyOrder = keyOrder,
                             keyShape = safeSettings.keyShape,
                             isUltraLightMode = isUltraLightMode,
+                            isNarrowFloating = isNarrowFloating,
                             glassBackdrop = glassBackdrop,
                             onAction = viewModel::onAction,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(0.56f)
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                                .padding(
+                                    horizontal = if (isNarrowFloating) 4.dp else 12.dp,
+                                    vertical = if (isNarrowFloating) 4.dp else 6.dp
+                                )
                         )
                     } else {
                         TabletDualKeypad(
@@ -575,12 +596,16 @@ fun CalculatorScreen(
                             keyOrder = keyOrder,
                             keyShape = safeSettings.keyShape,
                             isUltraLightMode = isUltraLightMode,
+                            isNarrowFloating = isNarrowFloating,
                             glassBackdrop = glassBackdrop,
                             onAction = viewModel::onAction,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(0.58f)
-                                .padding(horizontal = 20.dp, vertical = 12.dp)
+                                .padding(
+                                    horizontal = if (isNarrowFloating) 4.dp else 20.dp,
+                                    vertical = if (isNarrowFloating) 4.dp else 12.dp
+                                )
                         )
                     }
                 }
@@ -598,14 +623,32 @@ fun CalculatorScreen(
                     isCircleNonStock -> 0.62f
                     else -> 0.58f
                 }
-                val scaledKeypadWeight = (baseKeypadWeight * safeSettings.keypadHeightScale)
+                val targetKeypadWeight = (baseKeypadWeight * safeSettings.keypadHeightScale)
                     .coerceIn(0.40f, 0.72f)
+                val scaledKeypadWeight = if (isUltraLightMode) {
+                    targetKeypadWeight
+                } else {
+                    animateFloatAsState(
+                        targetValue = targetKeypadWeight,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "keypadWeight"
+                    ).value
+                }
                 val displayWeight = (1f - scaledKeypadWeight).coerceIn(0.28f, 0.60f)
 
                 val keypadHorizontalPadding = when {
+                    isNarrowFloating -> 4.dp
                     isWidePortrait -> 20.dp
                     isStockGoogleCompactPortrait -> 6.dp
                     else -> 12.dp
+                }
+                val keypadVerticalPadding = when {
+                    isNarrowFloating -> 4.dp
+                    isWidePortrait -> 12.dp
+                    else -> 8.dp
                 }
 
                 Column(modifier = Modifier.fillMaxSize()) {
@@ -646,6 +689,7 @@ fun CalculatorScreen(
                         isUltraLightMode = isUltraLightMode,
                         isStockGoogle = isStockGoogle,
                         isHistoryOpen = isHistoryOpen,
+                        isNarrowFloating = isNarrowFloating,
                         glassBackdrop = glassBackdrop,
                         onAction = viewModel::onAction,
                         modifier = Modifier
@@ -653,21 +697,21 @@ fun CalculatorScreen(
                             .weight(scaledKeypadWeight)
                             .padding(
                                 horizontal = keypadHorizontalPadding,
-                                vertical = if (isWidePortrait) 12.dp else 8.dp
+                                vertical = keypadVerticalPadding
                             )
                     )
                 }
             }
 
             // Slim 1-line Math Accessory Strip docked right above the soft keyboard.
-            if (safeSettings.isSoftKeyboardEnabled && isImeVisible && !isAnyOverlayOpen) {
+            }
+            if (showAccessoryStrip) {
                 MathAccessoryStrip(
                     isGlassEnabled = showBackdrop,
                     onKeyPress = handleAccessoryKey,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .imePadding()
                 )
             }
         }

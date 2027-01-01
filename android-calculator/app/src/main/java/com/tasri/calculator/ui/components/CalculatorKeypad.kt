@@ -1,3 +1,4 @@
+// === ui\components\CalculatorKeypad.kt ===
 package com.tasri.calculator.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -235,6 +237,7 @@ fun PortraitKeypad(
     isUltraLightMode: Boolean,
     isStockGoogle: Boolean = false,
     isHistoryOpen: Boolean = false,
+    isNarrowFloating: Boolean = false,
     glassBackdrop: GlassBackdropState?,
     onAction: (CalculatorAction) -> Unit,
     modifier: Modifier = Modifier
@@ -254,6 +257,7 @@ fun PortraitKeypad(
         !isStockGoogle && !isWidePortrait && !expanded && keyShape == KeyShape.CIRCLE
 
     val colGap = when {
+        isNarrowFloating -> 4.dp
         isWidePortrait -> 10.dp
         isStockGoogleCompactPortrait -> 5.dp
         useTrueCircles -> 6.dp
@@ -261,6 +265,7 @@ fun PortraitKeypad(
         else -> 6.dp
     }
     val rowGap = when {
+        isNarrowFloating -> 4.dp
         expanded -> 6.dp
         isWidePortrait -> 10.dp
         isStockGoogleCompactPortrait -> 5.dp
@@ -269,136 +274,184 @@ fun PortraitKeypad(
         else -> 6.dp
     }
 
-    Column(
-        modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(rowGap)
-    ) {
-        ScientificTogglePill(
-            expanded = expanded,
-            isUltraLightMode = isUltraLightMode,
-            onToggle = { onAction(CalculatorAction.ToggleScientific) },
-            modifier = Modifier.padding(start = 6.dp)
-        )
+    val minTouchSize = if (isNarrowFloating) Dp.Unspecified else LocalMinimumInteractiveComponentSize.current
 
-        if (isUltraLightMode) {
-            if (expanded) {
-                ScientificRowsGrid(
-                    sciRows = sciRows,
-                    state = state,
-                    keyShape = keyShape,
-                    isWidePortrait = isWidePortrait,
-                    isUltraLightMode = true,
-                    glassBackdrop = null,
-                    colGap = colGap,
-                    onAction = onAction,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(0.35f)
-                )
-            }
-        } else {
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                ) + fadeIn(),
-                exit = shrinkVertically(
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                ) + fadeOut(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(0.35f, fill = false)
-            ) {
-                ScientificRowsGrid(
-                    sciRows = sciRows,
-                    state = state,
-                    keyShape = keyShape,
-                    isWidePortrait = isWidePortrait,
-                    isUltraLightMode = false,
-                    glassBackdrop = glassBackdrop,
-                    colGap = colGap,
-                    onAction = onAction,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-        }
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides minTouchSize) {
+        Column(
+            modifier = modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(rowGap)
+        ) {
+            ScientificTogglePill(
+                expanded = expanded,
+                isUltraLightMode = isUltraLightMode,
+                isNarrowFloating = isNarrowFloating,
+                onToggle = { onAction(CalculatorAction.ToggleScientific) },
+                modifier = Modifier.padding(start = if (isNarrowFloating) 2.dp else 6.dp)
+            )
 
-        if (useTrueCircles) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false),
-                contentAlignment = Alignment.BottomCenter
+                    .weight(1f)
             ) {
-                val cellWidth = (maxWidth - colGap * (KeypadLayout.COLUMNS - 1)) / KeypadLayout.COLUMNS
-                val cellHeight = (maxHeight - rowGap * (KeypadLayout.ROWS - 1)) / KeypadLayout.ROWS
-                val diameter = minOf(cellWidth, cellHeight).coerceAtLeast(36.dp)
-                val gridWidth = diameter * KeypadLayout.COLUMNS + colGap * (KeypadLayout.COLUMNS - 1)
+                val sciTargetHeight = (maxHeight * 0.35f)
+                    .coerceAtLeast(if (isNarrowFloating) 92.dp else 112.dp)
+                    .coerceAtMost(maxHeight * 0.42f)
 
-                Column(
-                    modifier = Modifier.width(gridWidth),
-                    verticalArrangement = Arrangement.spacedBy(rowGap)
-                ) {
-                    for (row in basicRows) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(colGap)
-                        ) {
-                            for (spec in row) {
-                                ExpressiveCalcKey(
-                                    spec = spec,
-                                    state = state,
-                                    keyShape = keyShape,
-                                    isUltraLightMode = isUltraLightMode,
-                                    glassBackdrop = glassBackdrop,
-                                    onAction = onAction,
-                                    fontSize = basicKeyFontSize(spec.id, expanded = false, isWidePortrait = isWidePortrait),
-                                    iconSize = 28.dp,
-                                    modifier = Modifier.size(diameter)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(if (expanded) 0.65f else 1f),
-                verticalArrangement = Arrangement.spacedBy(rowGap)
-            ) {
-                for (row in basicRows) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(colGap)
-                    ) {
-                        for (spec in row) {
-                            ExpressiveCalcKey(
-                                spec = spec,
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (isUltraLightMode) {
+                        if (expanded) {
+                            ScientificRowsGrid(
+                                sciRows = sciRows,
                                 state = state,
                                 keyShape = keyShape,
-                                isUltraLightMode = isUltraLightMode,
-                                glassBackdrop = glassBackdrop,
+                                isWidePortrait = isWidePortrait,
+                                isUltraLightMode = true,
+                                isNarrowFloating = isNarrowFloating,
+                                glassBackdrop = null,
+                                colGap = colGap,
+                                rowGap = rowGap,
                                 onAction = onAction,
-                                fontSize = basicKeyFontSize(spec.id, expanded = expanded, isWidePortrait = isWidePortrait),
-                                iconSize = when {
-                                    isWidePortrait && !expanded -> 32.dp
-                                    expanded -> 24.dp
-                                    else -> 28.dp
-                                },
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
+                                    .fillMaxWidth()
+                                    .padding(bottom = rowGap)
+                                    .height(sciTargetHeight)
                             )
+                        }
+                    } else {
+                        AnimatedVisibility(
+                            visible = expanded,
+                            enter = expandVertically(
+                                expandFrom = Alignment.Top,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ) + fadeIn(
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ),
+                            exit = shrinkVertically(
+                                shrinkTowards = Alignment.Top,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                )
+                            ) + fadeOut(
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMedium
+                                )
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            ScientificRowsGrid(
+                                sciRows = sciRows,
+                                state = state,
+                                keyShape = keyShape,
+                                isWidePortrait = isWidePortrait,
+                                isUltraLightMode = false,
+                                isNarrowFloating = isNarrowFloating,
+                                glassBackdrop = glassBackdrop,
+                                colGap = colGap,
+                                rowGap = rowGap,
+                                onAction = onAction,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = rowGap)
+                                    .height(sciTargetHeight)
+                            )
+                        }
+                    }
+
+                    if (useTrueCircles) {
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            val cellWidth = (maxWidth - colGap * (KeypadLayout.COLUMNS - 1)) / KeypadLayout.COLUMNS
+                            val cellHeight = (maxHeight - rowGap * (KeypadLayout.ROWS - 1)) / KeypadLayout.ROWS
+                            val minDiameter = if (isNarrowFloating) 32.dp else 36.dp
+                            val diameter = minOf(cellWidth, cellHeight).coerceAtLeast(minDiameter)
+                            val gridWidth = diameter * KeypadLayout.COLUMNS + colGap * (KeypadLayout.COLUMNS - 1)
+
+                            Column(
+                                modifier = Modifier.width(gridWidth),
+                                verticalArrangement = Arrangement.spacedBy(rowGap)
+                            ) {
+                                for (row in basicRows) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(colGap)
+                                    ) {
+                                        for (spec in row) {
+                                            ExpressiveCalcKey(
+                                                spec = spec,
+                                                state = state,
+                                                keyShape = keyShape,
+                                                isUltraLightMode = isUltraLightMode,
+                                                glassBackdrop = glassBackdrop,
+                                                onAction = onAction,
+                                                fontSize = basicKeyFontSize(
+                                                    id = spec.id,
+                                                    expanded = false,
+                                                    isWidePortrait = isWidePortrait,
+                                                    isNarrowFloating = isNarrowFloating
+                                                ),
+                                                iconSize = if (isNarrowFloating) 20.dp else 28.dp,
+                                                modifier = Modifier.size(diameter)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(rowGap)
+                        ) {
+                            for (row in basicRows) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f),
+                                    horizontalArrangement = Arrangement.spacedBy(colGap)
+                                ) {
+                                    for (spec in row) {
+                                        ExpressiveCalcKey(
+                                            spec = spec,
+                                            state = state,
+                                            keyShape = keyShape,
+                                            isUltraLightMode = isUltraLightMode,
+                                            glassBackdrop = glassBackdrop,
+                                            onAction = onAction,
+                                            fontSize = basicKeyFontSize(
+                                                id = spec.id,
+                                                expanded = expanded,
+                                                isWidePortrait = isWidePortrait,
+                                                isNarrowFloating = isNarrowFloating
+                                            ),
+                                            iconSize = when {
+                                                isNarrowFloating && expanded -> 18.dp
+                                                isNarrowFloating -> 20.dp
+                                                isWidePortrait && !expanded -> 32.dp
+                                                expanded -> 24.dp
+                                                else -> 28.dp
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -407,9 +460,16 @@ fun PortraitKeypad(
     }
 }
 
-private fun basicKeyFontSize(id: String, expanded: Boolean, isWidePortrait: Boolean): TextUnit {
+private fun basicKeyFontSize(
+    id: String,
+    expanded: Boolean,
+    isWidePortrait: Boolean,
+    isNarrowFloating: Boolean
+): TextUnit {
     val isUtility = id == "AC" || id == "()" || id == "%"
     return when {
+        isNarrowFloating && expanded -> if (isUtility) 17.sp else 19.sp
+        isNarrowFloating -> if (isUtility) 20.sp else 24.sp
         isWidePortrait && !expanded -> if (isUtility) 32.sp else 42.sp
         isWidePortrait && expanded -> if (isUtility) 25.sp else 30.sp
         !expanded -> if (isUtility) 29.sp else 37.sp
@@ -424,14 +484,16 @@ private fun ScientificRowsGrid(
     keyShape: KeyShape,
     isWidePortrait: Boolean,
     isUltraLightMode: Boolean,
+    isNarrowFloating: Boolean,
     glassBackdrop: GlassBackdropState?,
     colGap: Dp,
+    rowGap: Dp,
     onAction: (CalculatorAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(if (isNarrowFloating) 4.dp else rowGap)
     ) {
         for (row in sciRows) {
             Row(
@@ -448,8 +510,12 @@ private fun ScientificRowsGrid(
                         isUltraLightMode = isUltraLightMode,
                         glassBackdrop = glassBackdrop,
                         onAction = onAction,
-                        fontSize = if (isWidePortrait) 21.sp else 18.sp,
-                        iconSize = 22.dp,
+                        fontSize = when {
+                            isNarrowFloating -> 14.sp
+                            isWidePortrait -> 21.sp
+                            else -> 18.sp
+                        },
+                        iconSize = if (isNarrowFloating) 18.dp else 22.dp,
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
@@ -466,6 +532,7 @@ fun CompactLandscapeKeypad(
     keyOrder: List<String>,
     keyShape: KeyShape,
     isUltraLightMode: Boolean,
+    isNarrowFloating: Boolean = false,
     glassBackdrop: GlassBackdropState?,
     onAction: (CalculatorAction) -> Unit,
     modifier: Modifier = Modifier
@@ -481,10 +548,10 @@ fun CompactLandscapeKeypad(
             onAction = onAction,
             sciWeight = 0.43f,
             basicWeight = 0.57f,
-            sciFontSize = 15.sp,
-            basicFontSize = 21.sp,
-            iconSize = 22.dp,
-            gap = 6.dp,
+            sciFontSize = if (isNarrowFloating) 14.sp else 15.sp,
+            basicFontSize = if (isNarrowFloating) 20.sp else 21.sp,
+            iconSize = if (isNarrowFloating) 20.dp else 22.dp,
+            gap = if (isNarrowFloating) 4.dp else 6.dp,
             modifier = modifier
         )
     }
@@ -496,25 +563,29 @@ fun TabletDualKeypad(
     keyOrder: List<String>,
     keyShape: KeyShape,
     isUltraLightMode: Boolean,
+    isNarrowFloating: Boolean = false,
     glassBackdrop: GlassBackdropState?,
     onAction: (CalculatorAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    DualPaneKeypad(
-        state = state,
-        keyOrder = keyOrder,
-        keyShape = keyShape,
-        isUltraLightMode = isUltraLightMode,
-        glassBackdrop = glassBackdrop,
-        onAction = onAction,
-        sciWeight = 0.42f,
-        basicWeight = 0.58f,
-        sciFontSize = 22.sp,
-        basicFontSize = 32.sp,
-        iconSize = 28.dp,
-        gap = 12.dp,
-        modifier = modifier
-    )
+    val minTouchSize = if (isNarrowFloating) Dp.Unspecified else LocalMinimumInteractiveComponentSize.current
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides minTouchSize) {
+        DualPaneKeypad(
+            state = state,
+            keyOrder = keyOrder,
+            keyShape = keyShape,
+            isUltraLightMode = isUltraLightMode,
+            glassBackdrop = glassBackdrop,
+            onAction = onAction,
+            sciWeight = 0.42f,
+            basicWeight = 0.58f,
+            sciFontSize = if (isNarrowFloating) 14.sp else 22.sp,
+            basicFontSize = if (isNarrowFloating) 20.sp else 32.sp,
+            iconSize = if (isNarrowFloating) 20.dp else 28.dp,
+            gap = if (isNarrowFloating) 4.dp else 12.dp,
+            modifier = modifier
+        )
+    }
 }
 
 @Composable
@@ -614,19 +685,22 @@ private fun DualPaneKeypad(
 private fun ScientificTogglePill(
     expanded: Boolean,
     isUltraLightMode: Boolean,
+    isNarrowFloating: Boolean = false,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.calculatorColors
     val containerColor = if (expanded) colors.digitContainer else Color.Transparent
     val contentColor = if (expanded) colors.digitContent else MaterialTheme.colorScheme.onSurfaceVariant
+    val pillSize = if (isNarrowFloating) 26.dp else 32.dp
+    val iconSize = if (isNarrowFloating) 16.dp else 20.dp
 
     val toggleContent: @Composable () -> Unit = {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = if (expanded) CalculatorIcons.UnfoldLess else CalculatorIcons.UnfoldMore,
                 contentDescription = if (expanded) "Hide scientific functions" else "Show scientific functions",
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(iconSize)
             )
         }
     }
@@ -637,7 +711,7 @@ private fun ScientificTogglePill(
             shape = CircleShape,
             color = containerColor,
             contentColor = contentColor,
-            modifier = modifier.size(32.dp),
+            modifier = modifier.size(pillSize),
             content = toggleContent
         )
     } else {
@@ -659,7 +733,7 @@ private fun ScientificTogglePill(
             contentColor = contentColor,
             interactionSource = interactionSource,
             modifier = modifier
-                .size(32.dp)
+                .size(pillSize)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale

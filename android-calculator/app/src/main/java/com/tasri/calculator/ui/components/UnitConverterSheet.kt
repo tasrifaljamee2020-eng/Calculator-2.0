@@ -1,3 +1,4 @@
+// === ui\components\UnitConverterSheet.kt ===
 package com.tasri.calculator.ui.components
 
 import android.content.res.Configuration
@@ -14,12 +15,15 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -106,9 +110,12 @@ fun UnitConverterSheet(
 
     val engine = remember { CalculatorEngine() }
     val colors = MaterialTheme.calculatorColors
+    val configuration = LocalConfiguration.current
     val isDarkSurface = colors.displayBackground.luminance() < 0.5f
     val useGlass = glassBackdrop != null && !isUltraLightMode
-    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val isNarrow = configuration.screenWidthDp < 360
+    val isShortOrFloating = !isLandscape && (configuration.screenHeightDp < 640 || configuration.screenWidthDp < 360)
 
     var selectedCategory by remember { mutableStateOf(UnitCategory.LENGTH) }
     val initialPair = remember { UnitConverter.defaults(UnitCategory.LENGTH) }
@@ -292,13 +299,17 @@ fun UnitConverterSheet(
             )
         }
 
+        val outerHorizontalPad = if (isShortOrFloating) 10.dp else 14.dp
+        val outerVerticalGap = if (isLandscape || isShortOrFloating) 5.dp else 8.dp
+        val keypadGap = if (isLandscape || isShortOrFloating) 5.dp else 8.dp
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
-                .padding(horizontal = 14.dp)
-                .padding(top = 6.dp, bottom = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp)
+                .padding(horizontal = outerHorizontalPad)
+                .padding(top = if (isShortOrFloating) 4.dp else 6.dp, bottom = if (isShortOrFloating) 6.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(outerVerticalGap)
         ) {
             // Top bar
             Row(
@@ -320,7 +331,7 @@ fun UnitConverterSheet(
                     }
                     Text(
                         text = "Unit converter",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = if (isShortOrFloating) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -368,7 +379,7 @@ fun UnitConverterSheet(
 
             val cardsAndActions: @Composable (Boolean) -> Unit = { compact ->
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (inLengthHeightMode) {
@@ -458,13 +469,13 @@ fun UnitConverterSheet(
                                     }
                                 ) {
                                     Box(
-                                        modifier = Modifier.size(if (compact) 32.dp else 36.dp),
+                                        modifier = Modifier.size(if (compact) 30.dp else 36.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
                                             imageVector = CalculatorIcons.SwapVert,
                                             contentDescription = "Swap units",
-                                            modifier = Modifier.size(if (compact) 18.dp else 20.dp)
+                                            modifier = Modifier.size(if (compact) 17.dp else 20.dp)
                                         )
                                     }
                                 }
@@ -501,7 +512,11 @@ fun UnitConverterSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(onClick = { showAllUnits = !showAllUnits }) {
-                            Text(if (showAllUnits) "Back to keypad" else "All units")
+                            Text(
+                                text = if (showAllUnits) "Back to keypad" else "All units",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                         FilledTonalButton(
                             enabled = !rawResultText.isNullOrEmpty() && errorText == null,
@@ -512,7 +527,7 @@ fun UnitConverterSheet(
                             }
                         ) {
                             Text(
-                                text = "Send to Calculator",
+                                text = if (isNarrow) "Send" else "Send to Calculator",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -540,14 +555,14 @@ fun UnitConverterSheet(
                     ) {
                         Column(
                             modifier = paneModifier,
-                            verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp)
+                            verticalArrangement = Arrangement.spacedBy(keypadGap)
                         ) {
                             for (row in CONVERTER_PAD_ROWS) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .weight(1f),
-                                    horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(keypadGap)
                                 ) {
                                     for (label in row) {
                                         ConverterKey(
@@ -556,7 +571,8 @@ fun UnitConverterSheet(
                                             isUltraLightMode = isUltraLightMode,
                                             isToggleActive = label == "All" && showAllUnits,
                                             glassOpacity = if (useGlass) glassBackdrop.glassOpacity else null,
-                                            compact = isLandscape,
+                                            compact = isLandscape || isShortOrFloating,
+                                            isNarrow = isNarrow,
                                             onClick = { applyKey(label) },
                                             modifier = Modifier
                                                 .weight(1f)
@@ -570,35 +586,71 @@ fun UnitConverterSheet(
                 }
             }
 
-            if (isLandscape) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(
+            when {
+                isLandscape -> {
+                    Row(
                         modifier = Modifier
-                            .weight(0.46f)
-                            .fillMaxHeight()
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.Center
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        cardsAndActions(true)
+                        Column(
+                            modifier = Modifier
+                                .weight(0.46f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            cardsAndActions(true)
+                        }
+                        keypadOrAllUnits(
+                            Modifier
+                                .weight(0.54f)
+                                .fillMaxHeight()
+                        )
                     }
+                }
+
+                isShortOrFloating -> {
+                    // Guarantee 5-row keypad stays >= 40dp/row (min 230dp when space allows) while cards scroll above.
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    ) {
+                        val guaranteedKeypadHeight = maxOf(230.dp, maxHeight * 0.56f)
+                            .coerceAtMost(maxHeight * 0.72f)
+
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(outerVerticalGap)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .verticalScroll(rememberScrollState())
+                            ) {
+                                cardsAndActions(true)
+                            }
+                            keypadOrAllUnits(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(guaranteedKeypadHeight)
+                            )
+                        }
+                    }
+                }
+
+                else -> {
+                    cardsAndActions(false)
                     keypadOrAllUnits(
                         Modifier
-                            .weight(0.54f)
-                            .fillMaxHeight()
+                            .weight(1f)
+                            .heightIn(min = 250.dp)
+                            .fillMaxWidth()
                     )
                 }
-            } else {
-                cardsAndActions(false)
-                keypadOrAllUnits(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                )
             }
         }
     }
@@ -798,7 +850,7 @@ private fun HeightInputCard(
         Column(
             modifier = Modifier.padding(
                 horizontal = 12.dp,
-                vertical = if (compact) 8.dp else 10.dp
+                vertical = if (compact) 7.dp else 10.dp
             ),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
@@ -892,7 +944,9 @@ private fun UnitValueCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Box {
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Box(modifier = Modifier.weight(1f, fill = false)) {
                     FilterChip(
                         selected = false,
                         onClick = { onMenuExpandedChange(true) },
@@ -927,7 +981,7 @@ private fun UnitValueCard(
                     fontFeatureSettings = textConfig.numberFeatureSettings,
                     fontSize = when {
                         isError -> 16.sp
-                        compact -> 22.sp
+                        compact -> 21.sp
                         else -> 28.sp
                     },
                     fontWeight = FontWeight.Normal
@@ -961,6 +1015,7 @@ private fun ConverterKey(
     isToggleActive: Boolean,
     glassOpacity: Float?,
     compact: Boolean,
+    isNarrow: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -994,15 +1049,16 @@ private fun ConverterKey(
                 Icon(
                     imageVector = CalculatorIcons.Backspace,
                     contentDescription = "Backspace",
-                    modifier = Modifier.size(if (compact) 18.dp else 22.dp)
+                    modifier = Modifier.size(if (compact || isNarrow) 18.dp else 22.dp)
                 )
             } else {
                 Text(
                     text = label,
                     fontSize = when {
-                        label == "All" || label == "( )" -> if (compact) 15.sp else 17.sp
-                        compact -> 19.sp
-                        else -> 22.sp
+                        label == "All" || label == "( )" -> if (compact || isNarrow) 13.sp else 16.sp
+                        isNarrow -> 16.sp
+                        compact -> 18.sp
+                        else -> 20.sp
                     },
                     fontFamily = if (label.length == 1 && (label[0].isDigit() || label == ".")) {
                         textConfig.digitFontFamily
@@ -1010,13 +1066,15 @@ private fun ConverterKey(
                         textConfig.keyFontFamily
                     },
                     style = TextStyle(fontFeatureSettings = textConfig.numberFeatureSettings),
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Clip
                 )
             }
         }
     }
 
-    val restingRadius = keyShape.restingRadiusDp.coerceAtMost(24).dp
+    val restingRadius = keyShape.restingRadiusDp.coerceAtMost(if (compact) 18 else 24).dp
     if (isUltraLightMode) {
         Surface(
             onClick = {
