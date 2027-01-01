@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tasri.calculator.engine.CalculatorEngine
+import com.tasri.calculator.media.GlassBackdropEngine
 import com.tasri.calculator.ui.CalculatorScreen
 import com.tasri.calculator.ui.theme.CalculatorTheme
 import kotlin.concurrent.thread
@@ -80,6 +81,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        GlassBackdropEngine.onTrimMemory(level)
     }
 
     /** Best guess for the very first frame, using only data that is available without any I/O. */

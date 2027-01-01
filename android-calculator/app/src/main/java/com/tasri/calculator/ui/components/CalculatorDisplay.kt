@@ -90,6 +90,7 @@ fun CalculatorDisplaySection(
     isCompactHeight: Boolean,
     isUltraLightMode: Boolean,
     isGlassEnabled: Boolean,
+    isStockGoogle: Boolean = false,
     numberGrouping: NumberGrouping,
     isIncognito: Boolean,
     onToggleHistory: () -> Unit,
@@ -335,6 +336,7 @@ fun CalculatorDisplaySection(
                         isCompactHeight = isCompactHeight,
                         isHistoryOpen = isHistoryOpen,
                         isUltraLightMode = isUltraLightMode,
+                        isStockGoogle = isStockGoogle,
                         onMoveCursor = { rawPos -> onAction(CalculatorAction.MoveCursor(rawPos)) },
                         onLongPress = openCopyPasteMenu,
                         modifier = Modifier.fillMaxWidth()
@@ -641,6 +643,7 @@ private fun InteractiveExpressionText(
     isCompactHeight: Boolean,
     isHistoryOpen: Boolean,
     isUltraLightMode: Boolean,
+    isStockGoogle: Boolean = false,
     onMoveCursor: (Int) -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier
@@ -651,10 +654,12 @@ private fun InteractiveExpressionText(
     val textMeasurer = rememberTextMeasurer()
     var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
 
+    val hideEmptyCursor = isStockGoogle && rawExpression.isEmpty()
+
     val cursorAlpha = remember { Animatable(1f) }
-    LaunchedEffect(rawExpression, rawCursorPosition, isUltraLightMode) {
+    LaunchedEffect(rawExpression, rawCursorPosition, isUltraLightMode, hideEmptyCursor) {
         cursorAlpha.snapTo(1f)
-        if (isUltraLightMode) return@LaunchedEffect
+        if (isUltraLightMode || hideEmptyCursor) return@LaunchedEffect
         val deadlineNanos = System.nanoTime() + 10_000_000_000L
         while (System.nanoTime() < deadlineNanos) {
             cursorAlpha.animateTo(
@@ -739,9 +744,16 @@ private fun InteractiveExpressionText(
                 Box(
                     modifier = Modifier
                         .height(with(LocalDensity.current) { chosenFontSize.toDp() * 1.15f })
-                        .width(2.dp)
-                        .graphicsLayer { alpha = cursorAlpha.value }
-                        .background(colors.cursorColor)
+                        .width(if (hideEmptyCursor) 16.dp else 2.dp)
+                        .then(
+                            if (hideEmptyCursor) {
+                                Modifier
+                            } else {
+                                Modifier
+                                    .graphicsLayer { alpha = cursorAlpha.value }
+                                    .background(colors.cursorColor)
+                            }
+                        )
                         .pointerInput(Unit) {
                             detectTapGestures(
                                 onTap = { onMoveCursor(0) },

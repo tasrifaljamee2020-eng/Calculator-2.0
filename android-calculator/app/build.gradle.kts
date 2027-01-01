@@ -18,8 +18,31 @@ android {
         applicationId = "com.tasri.calculator"
         minSdk = 26
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.8.0"
+        versionCode = 4
+        versionName = "0.9.0"
+    }
+
+    androidResources {
+        localeFilters += listOf("en")
+    }
+
+    // Release key from the environment (CI secrets). All four must be non-blank, else the debug key is used.
+    signingConfigs {
+        val env = { name: String ->
+            providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
+        }
+        val path = env("SIGNING_STORE_FILE")
+        val storeSecret = env("SIGNING_STORE_PASSWORD")
+        val alias = env("SIGNING_KEY_ALIAS")
+        val keySecret = env("SIGNING_KEY_PASSWORD")
+        if (path != null && storeSecret != null && alias != null && keySecret != null) {
+            create("release") {
+                storeFile = file(path)
+                storePassword = storeSecret
+                keyAlias = alias
+                keyPassword = keySecret
+            }
+        }
     }
 
     buildTypes {
@@ -32,11 +55,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // No private keystore in CI: sign with the debug key so app-release.apk is installable.
-            // Fine for sideloading/testing; use a real upload key before any store release.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
+
+    // Startup-profile driven DEX layout (needs a startup-prof.txt to have any effect).
+    experimentalProperties["android.experimental.r8.dex-startup-optimization"] = true
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21

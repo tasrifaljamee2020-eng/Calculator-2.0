@@ -2,7 +2,11 @@ name: Build Calculator APK
 
 on:
   push:
-    paths:
+    branches:
+      - "**"
+    tags:
+      - "v*"
+    paths:   # not evaluated for tag pushes
       - "android-calculator/**"
       - ".github/workflows/build-apk.yml"
   workflow_dispatch:
@@ -28,8 +32,36 @@ jobs:
         with:
           gradle-version: "current"
 
+      - name: Decode release keystore (optional)
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
+            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+              echo "::error::Refusing to publish a debug-signed release: RELEASE_KEYSTORE_BASE64 is not set."
+              exit 1
+            fi
+            echo "::notice::No release keystore, signing with the debug key."
+            exit 0
+          fi
+          for name in SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD; do
+            [ -n "${!name}" ] || { echo "::error::Keystore is set but secret $name is empty."; exit 1; }
+          done
+          KEYSTORE="$RUNNER_TEMP/release.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode --ignore-garbage > "$KEYSTORE"
+          echo "SIGNING_STORE_FILE=$KEYSTORE" >> "$GITHUB_ENV"
+
       - name: Run unit tests & build Optimized Release APK
         working-directory: android-calculator
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
           gradle testDebugUnitTest assembleRelease
 
@@ -116,8 +148,64 @@ jobs:
           done
           echo "Phase 8 verification passed."
 
+      - name: Verify signing certificate and print APK SHA-256
+        working-directory: android-calculator
+        shell: bash
+        env:
+          EXPECTED_CERT_SHA256: ${{ secrets.EXPECTED_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          [ -n "$APKSIGNER" ] || fail "apksigner not found under $ANDROID_HOME/build-tools."
+          EXPECTED="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr 'A-F' 'a-f')"
+          shopt -s nullglob
+          APKS=(app/build/outputs/apk/release/*.apk)
+          [ "${#APKS[@]}" -gt 0 ] || fail "No release APK found."
+          for apk in "${APKS[@]}"; do
+            CERTS="$("$APKSIGNER" verify --print-certs "$apk")"
+            ACTUAL="$(awk '/certificate SHA-256 digest:/ { print $NF }' <<< "$CERTS" | sort -u)"
+            [ -n "$ACTUAL" ] || fail "Could not read the signing certificate of $apk."
+            if [ -n "$EXPECTED" ] && [ "$ACTUAL" != "$EXPECTED" ]; then
+              fail "Signing certificate of $apk does not match EXPECTED_CERT_SHA256."
+            fi
+            sha256sum "$apk" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          done
+
       - name: Upload Release APK
         uses: actions/upload-artifact@v7
         with:
           name: calculator-release-apk
           path: android-calculator/app/build/outputs/apk/release/*.apk
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+  # Separate job, so only this one gets write access to the repository.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download verified APK
+        uses: actions/download-artifact@v7
+        with:
+          name: calculator-release-apk
+          path: dist
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          CHECKSUMS="$(cd dist && sha256sum *.apk)"
+          gh release create "$GITHUB_REF_NAME" dist/*.apk \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "Calculator $GITHUB_REF_NAME" \
+            --notes "SHA-256: $CHECKSUMS" \
+            --generate-notes

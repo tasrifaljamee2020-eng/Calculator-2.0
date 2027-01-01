@@ -13,7 +13,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -38,7 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -249,28 +247,21 @@ fun PortraitKeypad(
 
     val colGap = when {
         isWidePortrait -> 10.dp
-        isStockGoogleCompactPortrait -> 6.dp
+        isStockGoogleCompactPortrait -> 5.dp
         keyShape == KeyShape.CIRCLE -> 8.dp
         else -> 6.dp
     }
     val rowGap = when {
         expanded -> 6.dp
         isWidePortrait -> 10.dp
-        isStockGoogleCompactPortrait -> 6.dp
+        isStockGoogleCompactPortrait -> 5.dp
         keyShape == KeyShape.CIRCLE -> 8.dp
         else -> 6.dp
     }
 
-    // Enforce true 1:1 round circles when collapsed in CIRCLE shape (never tall ovals on 20:9 screens).
-    val useTrueCircles = !expanded && keyShape == KeyShape.CIRCLE
-
     Column(
         modifier = modifier.fillMaxSize(),
-        verticalArrangement = if (useTrueCircles) {
-            Arrangement.spacedBy(rowGap, Alignment.Bottom)
-        } else {
-            Arrangement.spacedBy(rowGap)
-        }
+        verticalArrangement = Arrangement.spacedBy(rowGap)
     ) {
         ScientificTogglePill(
             expanded = expanded,
@@ -328,77 +319,37 @@ fun PortraitKeypad(
             }
         }
 
-        if (useTrueCircles) {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f, fill = false),
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                val cellWidth = (maxWidth - colGap * (KeypadLayout.COLUMNS - 1)) / KeypadLayout.COLUMNS
-                val cellHeight = (maxHeight - rowGap * (KeypadLayout.ROWS - 1)) / KeypadLayout.ROWS
-                val diameter = minOf(cellWidth, cellHeight).coerceAtLeast(36.dp)
-                val gridWidth = diameter * KeypadLayout.COLUMNS + colGap * (KeypadLayout.COLUMNS - 1)
-
-                Column(
-                    modifier = Modifier.width(gridWidth),
-                    verticalArrangement = Arrangement.spacedBy(rowGap)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(if (expanded) 0.65f else 1f),
+            verticalArrangement = Arrangement.spacedBy(rowGap)
+        ) {
+            for (row in basicRows) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(colGap)
                 ) {
-                    for (row in basicRows) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(colGap)
-                        ) {
-                            for (spec in row) {
-                                ExpressiveCalcKey(
-                                    spec = spec,
-                                    state = state,
-                                    keyShape = keyShape,
-                                    isUltraLightMode = isUltraLightMode,
-                                    glassBackdrop = glassBackdrop,
-                                    onAction = onAction,
-                                    fontSize = basicKeyFontSize(spec.id, expanded = false, isWidePortrait = isWidePortrait),
-                                    iconSize = if (isWidePortrait) 32.dp else 28.dp,
-                                    modifier = Modifier.size(diameter)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(if (expanded) 0.65f else 1f),
-                verticalArrangement = Arrangement.spacedBy(rowGap)
-            ) {
-                for (row in basicRows) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(colGap)
-                    ) {
-                        for (spec in row) {
-                            ExpressiveCalcKey(
-                                spec = spec,
-                                state = state,
-                                keyShape = keyShape,
-                                isUltraLightMode = isUltraLightMode,
-                                glassBackdrop = glassBackdrop,
-                                onAction = onAction,
-                                fontSize = basicKeyFontSize(spec.id, expanded = expanded, isWidePortrait = isWidePortrait),
-                                iconSize = when {
-                                    isWidePortrait && !expanded -> 32.dp
-                                    expanded -> 24.dp
-                                    else -> 28.dp
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                            )
-                        }
+                    for (spec in row) {
+                        ExpressiveCalcKey(
+                            spec = spec,
+                            state = state,
+                            keyShape = keyShape,
+                            isUltraLightMode = isUltraLightMode,
+                            glassBackdrop = glassBackdrop,
+                            onAction = onAction,
+                            fontSize = basicKeyFontSize(spec.id, expanded = expanded, isWidePortrait = isWidePortrait),
+                            iconSize = when {
+                                isWidePortrait && !expanded -> 32.dp
+                                expanded -> 24.dp
+                                else -> 28.dp
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
                     }
                 }
             }
@@ -613,6 +564,10 @@ private fun ScientificTogglePill(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val colors = MaterialTheme.calculatorColors
+    val containerColor = if (expanded) colors.digitContainer else Color.Transparent
+    val contentColor = if (expanded) colors.digitContent else MaterialTheme.colorScheme.onSurfaceVariant
+
     val toggleContent: @Composable () -> Unit = {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -627,11 +582,9 @@ private fun ScientificTogglePill(
         Surface(
             onClick = onToggle,
             shape = CircleShape,
-            color = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = modifier
-                .height(26.dp)
-                .width(40.dp),
+            color = containerColor,
+            contentColor = contentColor,
+            modifier = modifier.size(32.dp),
             content = toggleContent
         )
     } else {
@@ -649,12 +602,11 @@ private fun ScientificTogglePill(
         Surface(
             onClick = onToggle,
             shape = CircleShape,
-            color = Color.Transparent,
-            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = containerColor,
+            contentColor = contentColor,
             interactionSource = interactionSource,
             modifier = modifier
-                .height(26.dp)
-                .width(40.dp)
+                .size(32.dp)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
@@ -738,7 +690,6 @@ private fun ExpressiveCalcKey(
         val interactionSource = remember { MutableInteractionSource() }
         val isPressed by interactionSource.collectIsPressedAsState()
         var keyTopLeft by remember { mutableStateOf(Offset.Zero) }
-        val clipShapePath = remember { Path() }
 
         val targetCorner = if (isPressed) {
             keyShape.pressedRadiusDp.dp
@@ -783,42 +734,19 @@ private fun ExpressiveCalcKey(
                 .onGloballyPositioned { coords ->
                     keyTopLeft = coords.positionInRoot()
                 }
-                .drawWithContent {
+                .drawWithCache {
                     val outline = keyShapeInstance.createOutline(size, layoutDirection, this)
-                    clipShapePath.reset()
-                    clipShapePath.addOutline(outline)
+                    val cachedPath = Path().apply { addOutline(outline) }
 
                     val maxRadiusPx = minOf(size.width, size.height) / 2f
                     val clampedRadiusPx = safeCornerRadius.toPx().coerceIn(0f, maxRadiusPx)
-
-                    clipPath(clipShapePath) {
-                        val bw = glassBackdrop.frostedBitmap.width.toFloat()
-                        val bh = glassBackdrop.frostedBitmap.height.toFloat()
-                        val rw = glassBackdrop.rootSize.width.toFloat()
-                        val rh = glassBackdrop.rootSize.height.toFloat()
-                        if (bw > 0f && bh > 0f && rw > 0f && rh > 0f) {
-                            val cropScale = max(rw / bw, rh / bh)
-                            val dstW = bw * cropScale
-                            val dstH = bh * cropScale
-                            val cropOffsetX = (rw - dstW) / 2f
-                            val cropOffsetY = (rh - dstH) / 2f
-                            val relX = keyTopLeft.x - glassBackdrop.rootOrigin.x
-                            val relY = keyTopLeft.y - glassBackdrop.rootOrigin.y
-                            drawImage(
-                                image = glassBackdrop.frostedBitmap,
-                                dstOffset = IntOffset(
-                                    (cropOffsetX - relX).roundToInt(),
-                                    (cropOffsetY - relY).roundToInt()
-                                ),
-                                dstSize = IntSize(dstW.roundToInt(), dstH.roundToInt()),
-                                filterQuality = FilterQuality.Low
-                            )
-                        }
-                        drawRect(color = tintColor)
-                    }
-
                     val strokePx = 0.85.dp.toPx()
                     val inset = strokePx / 2f
+                    val rimRadius = (clampedRadiusPx - inset).coerceAtLeast(0f)
+                    val rimSize = Size(
+                        (size.width - strokePx).coerceAtLeast(0f),
+                        (size.height - strokePx).coerceAtLeast(0f)
+                    )
                     val rimBrush = Brush.linearGradient(
                         colors = listOf(
                             Color.White.copy(alpha = 0.42f),
@@ -827,21 +755,47 @@ private fun ExpressiveCalcKey(
                         start = Offset.Zero,
                         end = Offset(size.width, size.height)
                     )
-                    drawRoundRect(
-                        brush = rimBrush,
-                        topLeft = Offset(inset, inset),
-                        size = Size(
-                            (size.width - strokePx).coerceAtLeast(0f),
-                            (size.height - strokePx).coerceAtLeast(0f)
-                        ),
-                        cornerRadius = CornerRadius(
-                            (clampedRadiusPx - inset).coerceAtLeast(0f),
-                            (clampedRadiusPx - inset).coerceAtLeast(0f)
-                        ),
-                        style = Stroke(width = strokePx)
-                    )
 
-                    drawContent()
+                    val bw = glassBackdrop.frostedBitmap.width.toFloat()
+                    val bh = glassBackdrop.frostedBitmap.height.toFloat()
+                    val rw = glassBackdrop.rootSize.width.toFloat()
+                    val rh = glassBackdrop.rootSize.height.toFloat()
+                    val hasValidSizes = bw > 0f && bh > 0f && rw > 0f && rh > 0f
+                    val cropScale = if (hasValidSizes) max(rw / bw, rh / bh) else 1f
+                    val dstW = bw * cropScale
+                    val dstH = bh * cropScale
+                    val dstSize = IntSize(dstW.roundToInt(), dstH.roundToInt())
+                    val cropOffsetX = (rw - dstW) / 2f
+                    val cropOffsetY = (rh - dstH) / 2f
+
+                    onDrawWithContent {
+                        clipPath(cachedPath) {
+                            if (hasValidSizes) {
+                                val relX = keyTopLeft.x - glassBackdrop.rootOrigin.x
+                                val relY = keyTopLeft.y - glassBackdrop.rootOrigin.y
+                                drawImage(
+                                    image = glassBackdrop.frostedBitmap,
+                                    dstOffset = IntOffset(
+                                        (cropOffsetX - relX).roundToInt(),
+                                        (cropOffsetY - relY).roundToInt()
+                                    ),
+                                    dstSize = dstSize,
+                                    filterQuality = FilterQuality.Low
+                                )
+                            }
+                            drawRect(color = tintColor)
+                        }
+
+                        drawRoundRect(
+                            brush = rimBrush,
+                            topLeft = Offset(inset, inset),
+                            size = rimSize,
+                            cornerRadius = CornerRadius(rimRadius, rimRadius),
+                            style = Stroke(width = strokePx)
+                        )
+
+                        drawContent()
+                    }
                 }
         } else {
             Modifier

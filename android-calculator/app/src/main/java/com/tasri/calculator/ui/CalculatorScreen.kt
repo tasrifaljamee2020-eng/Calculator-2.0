@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.tasri.calculator.CalculatorAction
@@ -85,9 +89,11 @@ fun CalculatorScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val trimGeneration by GlassBackdropEngine.trimGeneration.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.CREATED)
     val colors = MaterialTheme.calculatorColors
     val configuration = LocalConfiguration.current
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val clipboardManager = LocalClipboardManager.current
     val focusRequester = remember { FocusRequester() }
 
@@ -96,9 +102,25 @@ fun CalculatorScreen(
     var showUnitConverter by rememberSaveable { mutableStateOf(false) }
     var showAboutDialog by rememberSaveable { mutableStateOf(false) }
 
+    var isStarted by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> isStarted = true
+                Lifecycle.Event.ON_STOP -> isStarted = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     var sharpAndroidBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var sharpBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var frostedBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
+    var loadedBackdropKey by remember { mutableStateOf<Pair<Boolean, Long>?>(null) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     var rootSize by remember { mutableStateOf(IntSize.Zero) }
 
@@ -115,21 +137,32 @@ fun CalculatorScreen(
         viewModel.setIncognito(safeSettings.isIncognito)
     }
 
-    // Load sharp backdrop (custom wallpaper or procedural aurora) off the main thread.
-    LaunchedEffect(
-        isGlassEnabled,
-        safeSettings.hasCustomWallpaper,
-        safeSettings.wallpaperVersion
-    ) {
+    // Release backdrop bitmaps immediately when trimmed while backgrounded.
+    LaunchedEffect(trimGeneration) {
+        if (trimGeneration > 0L && !isStarted) {
+            sharpAndroidBitmap = null
+            sharpBitmap = null
+            frostedBitmap = null
+            loadedBackdropKey = null
+        }
+    }
+
+    // Load sharp backdrop (custom wallpaper or procedural aurora) off the main thread when started.
+    val targetBackdropKey = safeSettings.hasCustomWallpaper to safeSettings.wallpaperVersion
+    LaunchedEffect(isGlassEnabled, isStarted, targetBackdropKey) {
         if (!isGlassEnabled) {
             sharpAndroidBitmap = null
             sharpBitmap = null
             frostedBitmap = null
+            loadedBackdropKey = null
             return@LaunchedEffect
         }
-        val loaded = GlassBackdropEngine.loadSharpBackdrop(context)
-        sharpAndroidBitmap = loaded
-        sharpBitmap = loaded.asImageBitmap()
+        if (isStarted && (sharpAndroidBitmap == null || loadedBackdropKey != targetBackdropKey)) {
+            val loaded = GlassBackdropEngine.loadSharpBackdrop(context)
+            sharpAndroidBitmap = loaded
+            sharpBitmap = loaded.asImageBitmap()
+            loadedBackdropKey = targetBackdropKey
+        }
     }
 
     // Build pre-blurred & vibrancy-boosted backdrop off the main thread when sliders or backdrop change.
@@ -270,6 +303,7 @@ fun CalculatorScreen(
                         isCompactHeight = isCompactHeight,
                         isUltraLightMode = isUltraLightMode,
                         isGlassEnabled = showBackdrop,
+                        isStockGoogle = isStockGoogle,
                         numberGrouping = safeSettings.numberGrouping,
                         isIncognito = safeSettings.isIncognito,
                         onToggleHistory = { isHistoryOpen = !isHistoryOpen },
@@ -319,7 +353,7 @@ fun CalculatorScreen(
                 val baseKeypadWeight = when {
                     isHistoryOpen -> 0.46f
                     state.isScientificExpanded -> 0.66f
-                    isStockGoogleCompactPortrait -> 0.62f
+                    isStockGoogleCompactPortrait -> 0.65f
                     else -> 0.58f
                 }
                 val scaledKeypadWeight = (baseKeypadWeight * safeSettings.keypadHeightScale)
@@ -328,7 +362,7 @@ fun CalculatorScreen(
 
                 val keypadHorizontalPadding = when {
                     isWidePortrait -> 20.dp
-                    isStockGoogleCompactPortrait -> 8.dp
+                    isStockGoogleCompactPortrait -> 6.dp
                     else -> 12.dp
                 }
 
@@ -339,6 +373,7 @@ fun CalculatorScreen(
                         isCompactHeight = false,
                         isUltraLightMode = isUltraLightMode,
                         isGlassEnabled = showBackdrop,
+                        isStockGoogle = isStockGoogle,
                         numberGrouping = safeSettings.numberGrouping,
                         isIncognito = safeSettings.isIncognito,
                         onToggleHistory = { isHistoryOpen = !isHistoryOpen },

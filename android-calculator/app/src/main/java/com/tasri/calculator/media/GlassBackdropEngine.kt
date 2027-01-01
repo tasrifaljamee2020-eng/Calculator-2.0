@@ -1,5 +1,6 @@
 package com.tasri.calculator.media
 
+import android.content.ComponentCallbacks2
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
@@ -22,11 +23,17 @@ import com.tasri.calculator.GlassLimits
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.Collections
+import java.util.WeakHashMap
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 /**
@@ -34,16 +41,14 @@ import kotlinx.coroutines.withContext
  *
  *  - [importWallpaper]: SAF `Uri` -> bounded decode -> EXIF-upright -> max 1340 px -> `filesDir/custom_wallpaper.jpg`.
  *    No storage permission is needed: the picker grants one-shot read access to the chosen `Uri`.
- *  - [generateDefaultAuroraBitmap]: a procedural indigo / periwinkle / magenta aurora, so there is a vivid
- *    backdrop with zero bundled images.
- *  - [buildFrostedBackdrop]: a small (max 360 px, ~0.9 MB) saturated + StackBlur-ed copy. The UI draws it
- *    behind the glass keys; because it is pre-computed, no per-frame blur is ever needed (no RenderScript,
- *    no AGSL, no API-level restrictions).
- *  - [loadSharpBackdrop]: the custom wallpaper if present, else the aurora.
+ *  - [generateDefaultAuroraBitmap]: a procedural indigo / periwinkle / magenta aurora (no bundled images).
+ *  - [loadSharpBackdrop]: the custom wallpaper (RGB_565, half the RAM) if present, else the aurora.
+ *  - [buildFrostedBackdrop]: a small (max 360 px) saturated + StackBlur-ed copy. For bitmaps that came from
+ *    [loadSharpBackdrop] the result is also kept in `cacheDir`, so a later cold start only decodes a small JPEG.
+ *  - [onTrimMemory] / [trimGeneration]: tells the UI to drop and reload its bitmaps.
  *
- * Functions marked `suspend` do I/O and switch to `Dispatchers.IO` themselves. [buildFrostedBackdrop],
- * [stackBlur] and [generateDefaultAuroraBitmap] are CPU-only; call them off the main thread too
- * (e.g. `withContext(Dispatchers.Default)`) and cache the result per (wallpaperVersion, blur, vibrancy).
+ * [buildFrostedBackdrop] (CPU + small file I/O), [stackBlur] and [generateDefaultAuroraBitmap] are blocking:
+ * call them off the main thread.
  */
 object GlassBackdropEngine {
 
@@ -56,6 +61,33 @@ object GlassBackdropEngine {
     private const val MAX_SOURCE_PIXELS = 250_000_000L          // reject absurd images up front
     private const val MAX_AURORA_SIDE = 2048
 
+    private const val FROSTED_CACHE_FILE_NAME = "frosted_cache.jpg"
+    private const val FROSTED_KEY_FILE_NAME = "frosted_cache.key"
+    private const val FROSTED_JPEG_QUALITY = 95
+    private const val FROSTED_CACHE_VERSION = 1                 // bump when the blur or aurora look changes
+
+    /** Which image each sharp bitmap came from. Weak keys: this never keeps a bitmap alive. */
+    private val sourceKeys: MutableMap<Bitmap, String> = Collections.synchronizedMap(WeakHashMap<Bitmap, String>())
+
+    @Volatile
+    private var cacheDirectory: File? = null
+    private val frostedCacheLock = Any()
+
+    private val _trimGeneration = MutableStateFlow(0L)
+
+    /** Increments when the UI should drop its bitmaps and load them again. */
+    val trimGeneration: StateFlow<Long> = _trimGeneration.asStateFlow()
+
+    /** Signals only: disk state is untouched, and bitmaps are never recycled while the UI may still draw them. */
+    @Suppress("DEPRECATION")        // RUNNING_CRITICAL is no longer delivered on API 34+
+    fun onTrimMemory(level: Int) {
+        if (level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        ) {
+            _trimGeneration.update { it + 1 }
+        }
+    }
+
     fun wallpaperFile(context: Context): File = File(context.filesDir, WALLPAPER_FILE_NAME)
 
     fun hasWallpaper(context: Context): Boolean = wallpaperFile(context).isFile
@@ -67,7 +99,7 @@ object GlassBackdropEngine {
     /**
      * Imports the image behind [uri] as the custom wallpaper. Returns false (and leaves any existing wallpaper
      * untouched) if the image cannot be read, decoded or saved. Never throws, never allocates a full-size
-     * bitmap: a 12-50 MP photo is decoded at 1/2 - 1/4 size, and an out-of-memory error retries at half again.
+     * bitmap: a 12-50 MP photo is decoded at a reduced size.
      */
     suspend fun importWallpaper(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO + NonCancellable) {
         try {
@@ -84,9 +116,13 @@ object GlassBackdropEngine {
     fun clearWallpaper(context: Context) {
         wallpaperFile(context).delete()
         File(context.filesDir, "$WALLPAPER_FILE_NAME.tmp").delete()
+        synchronized(frostedCacheLock) {
+            File(context.cacheDir, FROSTED_KEY_FILE_NAME).delete()
+            File(context.cacheDir, FROSTED_CACHE_FILE_NAME).delete()
+        }
     }
 
-        private fun importWithImageDecoder(context: Context, uri: Uri): Boolean {
+    private fun importWithImageDecoder(context: Context, uri: Uri): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
         var decoded: Bitmap? = null
         var opaque: Bitmap? = null
@@ -139,7 +175,7 @@ object GlassBackdropEngine {
 
         // 1) Bounds only: no pixels are allocated.
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return false
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: Unit
         val sourceWidth = bounds.outWidth
         val sourceHeight = bounds.outHeight
         if (sourceWidth <= 0 || sourceHeight <= 0) return false
@@ -252,8 +288,8 @@ object GlassBackdropEngine {
     )
 
     /**
-     * A smooth deep-indigo / periwinkle / soft-magenta aurora, drawn with gradients only (no image files).
-     * 360x640 uses 0.9 MB. A touch of dither noise hides 8-bit banding in the dark areas.
+     * A smooth aurora drawn with gradients only. Stays ARGB_8888 because dark gradients band in RGB_565.
+     * A touch of dither noise hides 8-bit banding.
      */
     fun generateDefaultAuroraBitmap(width: Int = 360, height: Int = 640): Bitmap {
         val w = width.coerceIn(2, MAX_AURORA_SIDE)
@@ -296,34 +332,83 @@ object GlassBackdropEngine {
     // ------------------------------------------------------------------------------------------
 
     /**
-     * A new, small, frosted copy of [source]: scaled so the long side is at most 360 px, saturation multiplied
-     * by [vibrancy] (clamped to [GlassLimits.VIBRANCY]), then StackBlur-ed with [blurRadius] pixels (clamped to
-     * [GlassLimits.BLUR_RADIUS]; the radius is in pixels of the 360 px copy). Scaling and saturation happen in
-     * one draw call, so the only allocation is the ~0.9 MB result. [source] is never modified or recycled.
+     * A small frosted copy of [source]: long side at most 360 px, saturation multiplied by [vibrancy], then
+     * StackBlur-ed with [blurRadius] (both clamped to [GlassLimits]). Served from the disk cache when [source]
+     * came from [loadSharpBackdrop] and nothing relevant changed. [source] is never modified or recycled.
      */
     fun buildFrostedBackdrop(source: Bitmap, blurRadius: Float, vibrancy: Float): Bitmap {
         require(!source.isRecycled) { "source bitmap is recycled" }
-        val safeSource = if (source.config == Bitmap.Config.HARDWARE) {
+        val saturation = GlassLimits.clamp(vibrancy, GlassLimits.VIBRANCY, GlassLimits.DEFAULT_VIBRANCY)
+        val radius = GlassBlurMath.radiusFor(
+            GlassLimits.clamp(blurRadius, GlassLimits.BLUR_RADIUS, GlassLimits.DEFAULT_BLUR_RADIUS)
+        )
+        val dir = cacheDirectory
+        val key = sourceKeys[source]?.let { "$FROSTED_CACHE_VERSION|$it|$radius|$saturation" }
+        if (dir != null && key != null) {
+            readFrostedCache(dir, key)?.let { return it }
+        }
+
+        val safeSource = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && source.config == Bitmap.Config.HARDWARE) {
             source.copy(Bitmap.Config.ARGB_8888, false) ?: throw IllegalArgumentException("cannot read hardware bitmap")
         } else {
             source
         }
         try {
             val size = GlassBlurMath.fitWithin(safeSource.width, safeSource.height, FROSTED_MAX_DIMENSION)
-            val saturation = GlassLimits.clamp(vibrancy, GlassLimits.VIBRANCY, GlassLimits.DEFAULT_VIBRANCY)
-            val radius = GlassBlurMath.radiusFor(
-                GlassLimits.clamp(blurRadius, GlassLimits.BLUR_RADIUS, GlassLimits.DEFAULT_BLUR_RADIUS)
-            )
-
             val out = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
-            val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
                 colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(saturation) })
             }
             Canvas(out).drawBitmap(safeSource, null, Rect(0, 0, size.width, size.height), paint)
             stackBlur(out, radius)
+            if (dir != null && key != null) writeFrostedCache(dir, key, out)
             return out
         } finally {
             if (safeSource !== source) safeSource.recycleQuietly()
+        }
+    }
+
+    private fun readFrostedCache(dir: File, key: String): Bitmap? = synchronized(frostedCacheLock) {
+        try {
+            val keyFile = File(dir, FROSTED_KEY_FILE_NAME)
+            if (!keyFile.isFile || keyFile.readText() != key) {
+                null
+            } else {
+                val options = BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inMutable = true
+                }
+                BitmapFactory.decodeFile(File(dir, FROSTED_CACHE_FILE_NAME).path, options)
+            }
+        } catch (e: Exception) {
+            null
+        } catch (e: OutOfMemoryError) {
+            null
+        }
+    }
+
+    /** The old key is removed first and the new one written last, so a key never describes the wrong image. */
+    private fun writeFrostedCache(dir: File, key: String, bitmap: Bitmap) {
+        synchronized(frostedCacheLock) {
+            val image = File(dir, FROSTED_CACHE_FILE_NAME)
+            val keyFile = File(dir, FROSTED_KEY_FILE_NAME)
+            val imageTmp = File(dir, "$FROSTED_CACHE_FILE_NAME.tmp")
+            val keyTmp = File(dir, "$FROSTED_KEY_FILE_NAME.tmp")
+            try {
+                keyFile.delete()
+                val written = FileOutputStream(imageTmp).use {
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, FROSTED_JPEG_QUALITY, it)
+                }
+                if (written && imageTmp.renameTo(image)) {
+                    keyTmp.writeText(key)
+                    keyTmp.renameTo(keyFile)
+                }
+            } catch (e: Exception) {
+                // The cache is optional: the next start simply blurs again.
+            } finally {
+                imageTmp.delete()
+                keyTmp.delete()
+            }
         }
     }
 
@@ -346,40 +431,61 @@ object GlassBackdropEngine {
 
     /**
      * The sharp backdrop, with its long side at most [maxPx]: the custom wallpaper if one is imported and
-     * readable, otherwise the procedural aurora. Never fails and never returns null.
+     * readable, otherwise the procedural aurora.
      */
     suspend fun loadSharpBackdrop(context: Context, maxPx: Int = 1080): Bitmap = withContext(Dispatchers.IO) {
         val limit = maxPx.coerceIn(64, MAX_AURORA_SIDE)
-        loadWallpaperOrNull(context, limit) ?: run {
+        cacheDirectory = context.applicationContext.cacheDir
+        val file = wallpaperFile(context)
+        val stamp = "wallpaper:${file.lastModified()}:${file.length()}"   // taken before decoding
+        val wallpaper = loadWallpaperOrNull(file, limit)
+        if (wallpaper != null) {
+            sourceKeys[wallpaper] = "$stamp:${wallpaper.width}x${wallpaper.height}"
+            wallpaper
+        } else {
             val longSide = min(limit, 960)                       // a smooth gradient needs no more pixels
-            generateDefaultAuroraBitmap(width = max(2, longSide * 9 / 16), height = longSide)
+            generateDefaultAuroraBitmap(width = max(2, longSide * 9 / 16), height = longSide).also {
+                sourceKeys[it] = "aurora:${it.width}x${it.height}"
+            }
         }
     }
 
-    private fun loadWallpaperOrNull(context: Context, limit: Int): Bitmap? {
-        val file = wallpaperFile(context)
+    private fun loadWallpaperOrNull(file: File, limit: Int): Bitmap? {
         if (!file.isFile) return null
-        return try {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.path, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            val options = BitmapFactory.Options().apply {
-                inSampleSize = GlassBlurMath.calculateInSampleSize(bounds.outWidth, bounds.outHeight, limit)
-                inPreferredConfig = Bitmap.Config.ARGB_8888
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sampleSize = GlassBlurMath.calculateInSampleSize(bounds.outWidth, bounds.outHeight, limit)
+        var target = limit
+        repeat(MAX_DECODE_ATTEMPTS) {
+            try {
+                return decodeOpaque(file, sampleSize, target)
+            } catch (e: OutOfMemoryError) {
+                sampleSize *= 2                                  // retry at half scale
+                target /= 2
+            } catch (e: Exception) {
+                return null
             }
-            val decoded = BitmapFactory.decodeFile(file.path, options) ?: return null
-            val fit = GlassBlurMath.fitWithin(decoded.width, decoded.height, limit)
-            if (fit.width == decoded.width && fit.height == decoded.height) {
-                decoded
-            } else {
-                Bitmap.createScaledBitmap(decoded, fit.width, fit.height, true).also {
-                    if (it !== decoded) decoded.recycleQuietly()
-                }
-            }
-        } catch (e: Exception) {
-            null
-        } catch (e: OutOfMemoryError) {
-            null
+        }
+        return null
+    }
+
+    private fun decodeOpaque(file: File, sampleSize: Int, limit: Int): Bitmap? {
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        val decoded = BitmapFactory.decodeFile(file.path, options) ?: return null
+        val fit = GlassBlurMath.fitWithin(decoded.width, decoded.height, limit)
+        if (fit.width == decoded.width && fit.height == decoded.height) return decoded
+        try {
+            val scaled = Bitmap.createBitmap(fit.width, fit.height, Bitmap.Config.RGB_565)
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+            Canvas(scaled).drawBitmap(decoded, null, Rect(0, 0, fit.width, fit.height), paint)
+            return scaled
+        } finally {
+            decoded.recycleQuietly()
         }
     }
 
