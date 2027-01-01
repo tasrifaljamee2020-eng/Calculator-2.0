@@ -570,10 +570,11 @@ fun CalculatorScreen(
                         onOpenAboutDialog = { showAboutDialog = true },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(if (isCompactHeight) 0.44f else 0.42f)
+                            .weight(if (showAccessoryStrip) 1f else if (isCompactHeight) 0.44f else 0.42f)
                     )
 
-                    if (isCompactHeight) {
+                    if (!showAccessoryStrip) {
+                        if (isCompactHeight) {
                         CompactLandscapeKeypad(
                             state = state,
                             keyOrder = keyOrder,
@@ -607,6 +608,7 @@ fun CalculatorScreen(
                                     vertical = if (isNarrowFloating) 4.dp else 12.dp
                                 )
                         )
+                    }
                     }
                 }
             } else {
@@ -678,10 +680,11 @@ fun CalculatorScreen(
                         onOpenAboutDialog = { showAboutDialog = true },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(displayWeight)
+                            .weight(if (showAccessoryStrip) 1f else displayWeight)
                     )
 
-                    PortraitKeypad(
+                    if (!showAccessoryStrip) {
+                        PortraitKeypad(
                         state = state,
                         keyOrder = keyOrder,
                         keyShape = safeSettings.keyShape,
@@ -700,6 +703,7 @@ fun CalculatorScreen(
                                 vertical = keypadVerticalPadding
                             )
                     )
+                    }
                 }
             }
 
