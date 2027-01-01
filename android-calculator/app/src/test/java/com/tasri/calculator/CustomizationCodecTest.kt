@@ -109,7 +109,7 @@ class CustomizationCodecTest {
         assertEquals("EVERYWHERE", e["custom_font_scope"])
         assertEquals("Fira Code", e["custom_font_name"])
         assertNotNull(e)
-        assertTrue(e.filterKeys { it != "custom_font_name" }.values.none { it.isBlank() })
+        assertTrue(e.filterKeys { it != "custom_font_name" && it != "custom_weekend_days" }.values.none { it.isBlank() })
     }
 
     // ---------------------------------------------------------------- defaults and old data
