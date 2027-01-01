@@ -254,7 +254,7 @@ fun PortraitKeypad(
     // For non-Stock-Google presets in CIRCLE shape, enforce true 1:1 round circles (never ovals).
     // Stock Google 1:1 keeps full edge-to-edge plump pill-circles matching Real Google Calculator.
     val useTrueCircles =
-        !isStockGoogle && !isWidePortrait && !expanded && keyShape == KeyShape.CIRCLE
+        !isStockGoogle && !isWidePortrait && !expanded && !isHistoryOpen && keyShape == KeyShape.CIRCLE
 
     val colGap = when {
         isNarrowFloating -> 4.dp
@@ -375,36 +375,74 @@ fun PortraitKeypad(
                         ) {
                             val cellWidth = (maxWidth - colGap * (KeypadLayout.COLUMNS - 1)) / KeypadLayout.COLUMNS
                             val cellHeight = (maxHeight - rowGap * (KeypadLayout.ROWS - 1)) / KeypadLayout.ROWS
-                            val minDiameter = if (isNarrowFloating) 32.dp else 36.dp
-                            val diameter = minOf(cellWidth, cellHeight).coerceAtLeast(minDiameter)
-                            val gridWidth = diameter * KeypadLayout.COLUMNS + colGap * (KeypadLayout.COLUMNS - 1)
+                            val fitsFullWidthCircles = cellHeight >= cellWidth * 0.92f
+                            if (fitsFullWidthCircles) {
+                                val minDiameter = if (isNarrowFloating) 32.dp else 36.dp
+                                val diameter = minOf(cellWidth, cellHeight).coerceAtLeast(minDiameter)
+                                val gridWidth = diameter * KeypadLayout.COLUMNS + colGap * (KeypadLayout.COLUMNS - 1)
 
-                            Column(
-                                modifier = Modifier.width(gridWidth),
-                                verticalArrangement = Arrangement.spacedBy(rowGap)
-                            ) {
-                                for (row in basicRows) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(colGap)
-                                    ) {
-                                        for (spec in row) {
-                                            ExpressiveCalcKey(
-                                                spec = spec,
-                                                state = state,
-                                                keyShape = keyShape,
-                                                isUltraLightMode = isUltraLightMode,
-                                                glassBackdrop = glassBackdrop,
-                                                onAction = onAction,
-                                                fontSize = basicKeyFontSize(
-                                                    id = spec.id,
-                                                    expanded = false,
-                                                    isWidePortrait = isWidePortrait,
-                                                    isNarrowFloating = isNarrowFloating
-                                                ),
-                                                iconSize = if (isNarrowFloating) 20.dp else 28.dp,
-                                                modifier = Modifier.size(diameter)
-                                            )
+                                Column(
+                                    modifier = Modifier.width(gridWidth),
+                                    verticalArrangement = Arrangement.spacedBy(rowGap)
+                                ) {
+                                    for (row in basicRows) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(colGap)
+                                        ) {
+                                            for (spec in row) {
+                                                ExpressiveCalcKey(
+                                                    spec = spec,
+                                                    state = state,
+                                                    keyShape = keyShape,
+                                                    isUltraLightMode = isUltraLightMode,
+                                                    glassBackdrop = glassBackdrop,
+                                                    onAction = onAction,
+                                                    fontSize = basicKeyFontSize(
+                                                        id = spec.id,
+                                                        expanded = false,
+                                                        isWidePortrait = isWidePortrait,
+                                                        isNarrowFloating = isNarrowFloating
+                                                    ),
+                                                    iconSize = if (isNarrowFloating) 20.dp else 28.dp,
+                                                    modifier = Modifier.size(diameter)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(rowGap)
+                                ) {
+                                    for (row in basicRows) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .weight(1f),
+                                            horizontalArrangement = Arrangement.spacedBy(colGap)
+                                        ) {
+                                            for (spec in row) {
+                                                ExpressiveCalcKey(
+                                                    spec = spec,
+                                                    state = state,
+                                                    keyShape = keyShape,
+                                                    isUltraLightMode = isUltraLightMode,
+                                                    glassBackdrop = glassBackdrop,
+                                                    onAction = onAction,
+                                                    fontSize = basicKeyFontSize(
+                                                        id = spec.id,
+                                                        expanded = false,
+                                                        isWidePortrait = isWidePortrait,
+                                                        isNarrowFloating = isNarrowFloating
+                                                    ),
+                                                    iconSize = if (isNarrowFloating) 20.dp else 28.dp,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .fillMaxHeight()
+                                                )
+                                            }
                                         }
                                     }
                                 }
