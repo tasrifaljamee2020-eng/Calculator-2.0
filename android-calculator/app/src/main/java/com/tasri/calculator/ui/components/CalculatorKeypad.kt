@@ -13,22 +13,25 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -245,9 +248,15 @@ fun PortraitKeypad(
     val isStockGoogleCompactPortrait =
         isStockGoogle && !isWidePortrait && !expanded && !isHistoryOpen
 
+    // For non-Stock-Google presets in CIRCLE shape, enforce true 1:1 round circles (never ovals).
+    // Stock Google 1:1 keeps full edge-to-edge plump pill-circles matching Real Google Calculator.
+    val useTrueCircles =
+        !isStockGoogle && !isWidePortrait && !expanded && keyShape == KeyShape.CIRCLE
+
     val colGap = when {
         isWidePortrait -> 10.dp
         isStockGoogleCompactPortrait -> 5.dp
+        useTrueCircles -> 6.dp
         keyShape == KeyShape.CIRCLE -> 8.dp
         else -> 6.dp
     }
@@ -255,6 +264,7 @@ fun PortraitKeypad(
         expanded -> 6.dp
         isWidePortrait -> 10.dp
         isStockGoogleCompactPortrait -> 5.dp
+        useTrueCircles -> 6.dp
         keyShape == KeyShape.CIRCLE -> 8.dp
         else -> 6.dp
     }
@@ -319,37 +329,77 @@ fun PortraitKeypad(
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(if (expanded) 0.65f else 1f),
-            verticalArrangement = Arrangement.spacedBy(rowGap)
-        ) {
-            for (row in basicRows) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(colGap)
+        if (useTrueCircles) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                val cellWidth = (maxWidth - colGap * (KeypadLayout.COLUMNS - 1)) / KeypadLayout.COLUMNS
+                val cellHeight = (maxHeight - rowGap * (KeypadLayout.ROWS - 1)) / KeypadLayout.ROWS
+                val diameter = minOf(cellWidth, cellHeight).coerceAtLeast(36.dp)
+                val gridWidth = diameter * KeypadLayout.COLUMNS + colGap * (KeypadLayout.COLUMNS - 1)
+
+                Column(
+                    modifier = Modifier.width(gridWidth),
+                    verticalArrangement = Arrangement.spacedBy(rowGap)
                 ) {
-                    for (spec in row) {
-                        ExpressiveCalcKey(
-                            spec = spec,
-                            state = state,
-                            keyShape = keyShape,
-                            isUltraLightMode = isUltraLightMode,
-                            glassBackdrop = glassBackdrop,
-                            onAction = onAction,
-                            fontSize = basicKeyFontSize(spec.id, expanded = expanded, isWidePortrait = isWidePortrait),
-                            iconSize = when {
-                                isWidePortrait && !expanded -> 32.dp
-                                expanded -> 24.dp
-                                else -> 28.dp
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                        )
+                    for (row in basicRows) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(colGap)
+                        ) {
+                            for (spec in row) {
+                                ExpressiveCalcKey(
+                                    spec = spec,
+                                    state = state,
+                                    keyShape = keyShape,
+                                    isUltraLightMode = isUltraLightMode,
+                                    glassBackdrop = glassBackdrop,
+                                    onAction = onAction,
+                                    fontSize = basicKeyFontSize(spec.id, expanded = false, isWidePortrait = isWidePortrait),
+                                    iconSize = 28.dp,
+                                    modifier = Modifier.size(diameter)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(if (expanded) 0.65f else 1f),
+                verticalArrangement = Arrangement.spacedBy(rowGap)
+            ) {
+                for (row in basicRows) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(colGap)
+                    ) {
+                        for (spec in row) {
+                            ExpressiveCalcKey(
+                                spec = spec,
+                                state = state,
+                                keyShape = keyShape,
+                                isUltraLightMode = isUltraLightMode,
+                                glassBackdrop = glassBackdrop,
+                                onAction = onAction,
+                                fontSize = basicKeyFontSize(spec.id, expanded = expanded, isWidePortrait = isWidePortrait),
+                                iconSize = when {
+                                    isWidePortrait && !expanded -> 32.dp
+                                    expanded -> 24.dp
+                                    else -> 28.dp
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                        }
                     }
                 }
             }
@@ -420,21 +470,24 @@ fun CompactLandscapeKeypad(
     onAction: (CalculatorAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    DualPaneKeypad(
-        state = state,
-        keyOrder = keyOrder,
-        keyShape = keyShape,
-        isUltraLightMode = isUltraLightMode,
-        glassBackdrop = glassBackdrop,
-        onAction = onAction,
-        sciWeight = 0.43f,
-        basicWeight = 0.57f,
-        sciFontSize = 15.sp,
-        basicFontSize = 21.sp,
-        iconSize = 22.dp,
-        gap = 6.dp,
-        modifier = modifier
-    )
+    // Allow weighted rows to shrink below M3's 48dp touch floor so vertical gaps never collapse to 0dp in landscape.
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+        DualPaneKeypad(
+            state = state,
+            keyOrder = keyOrder,
+            keyShape = keyShape,
+            isUltraLightMode = isUltraLightMode,
+            glassBackdrop = glassBackdrop,
+            onAction = onAction,
+            sciWeight = 0.43f,
+            basicWeight = 0.57f,
+            sciFontSize = 15.sp,
+            basicFontSize = 21.sp,
+            iconSize = 22.dp,
+            gap = 6.dp,
+            modifier = modifier
+        )
+    }
 }
 
 @Composable

@@ -1,7 +1,5 @@
 package com.tasri.calculator.ui.components
 
-import android.content.res.Configuration
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -17,29 +15,32 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,12 +50,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -87,6 +92,9 @@ private val CONVERTER_PAD_ROWS: List<List<String>> = listOf(
     listOf("0", ".", "\u00B1", "All")
 )
 
+private val SHEET_CORNER_SHAPE = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UnitConverterSheet(
     keyShape: KeyShape,
@@ -97,14 +105,10 @@ fun UnitConverterSheet(
     onSendToCalculator: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    BackHandler(onBack = onDismiss)
-
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val engine = remember { CalculatorEngine() }
     val colors = MaterialTheme.calculatorColors
     val textConfig = MaterialTheme.calculatorTextConfig
-    val configuration = LocalConfiguration.current
-    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val isCompactLandscape = isLandscape && configuration.screenHeightDp < 480
     val isDarkSurface = colors.displayBackground.luminance() < 0.5f
     val useGlass = glassBackdrop != null && !isUltraLightMode
 
@@ -117,6 +121,7 @@ fun UnitConverterSheet(
     var isHeightMode by remember { mutableStateOf(false) }
     var feetExpr by remember { mutableStateOf("5") }
     var inchesExpr by remember { mutableStateOf("7") }
+    // 0 = feet active, 1 = inches active (used only when isHeightMode && selectedCategory == LENGTH)
     var activeHeightField by remember { mutableIntStateOf(0) }
     var showAllUnits by remember { mutableStateOf(false) }
 
@@ -186,7 +191,7 @@ fun UnitConverterSheet(
         }
     }
 
-    val feetInchesPreview = remember(selectedCategory, inLengthHeightMode, fromUnit, inputExpr) {
+    val feetInchesPreview = remember(selectedCategory, inLengthHeightMode, rawResultText, toUnit, fromUnit, inputExpr) {
         if (selectedCategory != UnitCategory.LENGTH || inLengthHeightMode || inputExpr.isBlank()) {
             null
         } else {
@@ -240,376 +245,58 @@ fun UnitConverterSheet(
         }
     }
 
-    val safeDim = backdropDim.coerceIn(0f, 0.9f)
-    val tintOverlayColor = if (isDarkSurface) {
-        MaterialTheme.colorScheme.surfaceContainerLow.copy(
-            alpha = (safeDim * 0.35f + 0.56f).coerceIn(0.56f, 0.84f)
-        )
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerLow.copy(
-            alpha = (safeDim * 0.22f + 0.62f).coerceIn(0.62f, 0.85f)
-        )
-    }
-
-    // Consume background clicks so touches never bleed through to the calculator underneath.
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.displayBackground)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {}
-            )
-    ) {
-        if (useGlass && glassBackdrop != null) {
-            Image(
-                bitmap = glassBackdrop.frostedBitmap,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-            if (isDarkSurface) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.42f))
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(tintOverlayColor)
-            )
-        }
-
-        val cardsSection: @Composable (Modifier) -> Unit = { cardsModifier ->
-            Column(
-                modifier = cardsModifier,
-                verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 6.dp else 8.dp)
-            ) {
-                // From card (or ft + in height fields)
-                if (inLengthHeightMode) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HeightInputCard(
-                            label = "Feet (ft)",
-                            value = formatExpressionForDisplay(feetExpr, numberGrouping).ifEmpty { "0" },
-                            isActive = activeHeightField == 0,
-                            useGlass = useGlass,
-                            isDarkSurface = isDarkSurface,
-                            compact = isCompactLandscape,
-                            onClick = { activeHeightField = 0 },
-                            modifier = Modifier.weight(1f)
-                        )
-                        HeightInputCard(
-                            label = "Inches (in)",
-                            value = formatExpressionForDisplay(inchesExpr, numberGrouping).ifEmpty { "0" },
-                            isActive = activeHeightField == 1,
-                            useGlass = useGlass,
-                            isDarkSurface = isDarkSurface,
-                            compact = isCompactLandscape,
-                            onClick = { activeHeightField = 1 },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                } else {
-                    UnitValueCard(
-                        label = "From",
-                        selectedUnit = fromUnit,
-                        units = categoryUnits,
-                        menuExpanded = fromMenuExpanded,
-                        onMenuExpandedChange = { fromMenuExpanded = it },
-                        onSelectUnit = { unit ->
-                            fromUnit = unit
-                            fromMenuExpanded = false
-                        },
-                        valueText = formatExpressionForDisplay(inputExpr, numberGrouping).ifEmpty { "0" },
-                        valueColor = MaterialTheme.colorScheme.onSurface,
-                        isError = false,
-                        useGlass = useGlass,
-                        isDarkSurface = isDarkSurface,
-                        compact = isCompactLandscape
-                    )
-                }
-
-                // Centered Swap button
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (!inLengthHeightMode) {
-                        val swapColor = if (useGlass && glassBackdrop != null) {
-                            colors.operatorContainer.copy(alpha = (glassBackdrop.glassOpacity + 0.18f).coerceAtMost(0.92f))
-                        } else {
-                            colors.operatorContainer
-                        }
-                        Surface(
-                            onClick = {
-                                val prevFrom = fromUnit
-                                fromUnit = toUnit
-                                toUnit = prevFrom
-                            },
-                            shape = CircleShape,
-                            color = swapColor,
-                            contentColor = colors.operatorContent,
-                            modifier = if (useGlass) {
-                                Modifier.border(
-                                    width = 0.85.dp,
-                                    brush = Brush.linearGradient(
-                                        colors = listOf(
-                                            Color.White.copy(alpha = 0.42f),
-                                            Color.White.copy(alpha = 0.08f)
-                                        )
-                                    ),
-                                    shape = CircleShape
-                                )
-                            } else {
-                                Modifier
-                            }
-                        ) {
-                            Box(
-                                modifier = Modifier.size(if (isCompactLandscape) 32.dp else 38.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = CalculatorIcons.SwapVert,
-                                    contentDescription = "Swap units",
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-                    } else {
-                        Spacer(modifier = Modifier.height(6.dp))
-                    }
-                }
-
-                // To card
-                UnitValueCard(
-                    label = "To",
-                    selectedUnit = toUnit,
-                    units = categoryUnits,
-                    menuExpanded = toMenuExpanded,
-                    onMenuExpandedChange = { toMenuExpanded = it },
-                    onSelectUnit = { unit ->
-                        toUnit = unit
-                        toMenuExpanded = false
-                    },
-                    valueText = when {
-                        errorText != null -> errorText
-                        !rawResultText.isNullOrEmpty() -> formatNumberForDisplay(rawResultText, numberGrouping)
-                        else -> "0"
-                    },
-                    valueColor = if (errorText != null) MaterialTheme.colorScheme.error else colors.previewText,
-                    isError = errorText != null,
-                    useGlass = useGlass,
-                    isDarkSurface = isDarkSurface,
-                    compact = isCompactLandscape,
-                    subtitle = feetInchesPreview
-                )
-
-                // Action row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = { showAllUnits = !showAllUnits }) {
-                        Text(if (showAllUnits) "Back to keypad" else "All units")
-                    }
-                    FilledTonalButton(
-                        enabled = !rawResultText.isNullOrEmpty() && errorText == null,
-                        onClick = {
-                            rawResultText?.let { value ->
-                                onSendToCalculator(value.replace('\u2212', '-'))
-                            }
-                        }
-                    ) {
-                        Text("Send to Calculator")
-                    }
-                }
-            }
-        }
-
-        val interactiveBottomPane: @Composable (Modifier) -> Unit = { paneModifier ->
-            Box(modifier = paneModifier) {
-                if (showAllUnits) {
-                    val listCardColor = if (useGlass) {
-                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkSurface) 0.44f else 0.65f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = listCardColor,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(
-                                if (useGlass) {
-                                    Modifier.border(
-                                        width = 0.85.dp,
-                                        brush = Brush.linearGradient(
-                                            colors = listOf(
-                                                Color.White.copy(alpha = 0.38f),
-                                                Color.White.copy(alpha = 0.08f)
-                                            )
-                                        ),
-                                        shape = RoundedCornerShape(20.dp)
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            )
-                    ) {
-                        if (allUnitRows.isEmpty()) {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = errorText ?: "Enter a value to see all units",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        } else {
-                            LazyColumn(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                items(items = allUnitRows, key = { it.unit.id }) { row ->
-                                    val isTarget = row.unit.id == toUnit.id
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable { toUnit = row.unit }
-                                            .background(
-                                                if (isTarget) {
-                                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (useGlass) 0.36f else 0.55f)
-                                                } else {
-                                                    Color.Transparent
-                                                }
-                                            )
-                                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "${row.unit.symbol} \u00B7 ${row.unit.name}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = if (isTarget) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Text(
-                                            text = formatNumberForDisplay(row.text, numberGrouping),
-                                            style = TextStyle(
-                                                fontFamily = textConfig.displayFontFamily,
-                                                fontFeatureSettings = textConfig.numberFeatureSettings,
-                                                fontSize = 18.sp,
-                                                fontWeight = if (isTarget) FontWeight.SemiBold else FontWeight.Normal
-                                            ),
-                                            color = if (isTarget) {
-                                                MaterialTheme.colorScheme.primary
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            },
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    val gap = if (isCompactLandscape) 6.dp else 8.dp
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(gap)
-                    ) {
-                        for (row in CONVERTER_PAD_ROWS) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(gap)
-                            ) {
-                                for (label in row) {
-                                    ConverterKey(
-                                        label = label,
-                                        keyShape = keyShape,
-                                        isUltraLightMode = isUltraLightMode,
-                                        isToggleActive = label == "All" && showAllUnits,
-                                        glassOpacity = if (useGlass) glassBackdrop.glassOpacity else null,
-                                        compact = isCompactLandscape,
-                                        onClick = { applyKey(label) },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
+    val sheetContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .systemBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) 6.dp else 8.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Header with top-left Close button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+            if (useGlass) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp, bottom = 4.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = CalculatorIcons.Close,
-                            contentDescription = "Close unit converter",
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                    Text(
-                        text = "Unit converter",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
+                    Box(
+                        modifier = Modifier
+                            .size(width = 36.dp, height = 4.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = if (isDarkSurface) 0.36f else 0.65f))
                     )
                 }
+            }
 
-                if (selectedCategory == UnitCategory.LENGTH) {
-                    FilterChip(
-                        selected = isHeightMode,
-                        onClick = {
-                            isHeightMode = !isHeightMode
-                            if (isHeightMode) {
-                                toUnit = cmUnit
-                                activeHeightField = 0
-                            }
-                        },
-                        label = { Text("ft + in") }
-                    )
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Unit converter",
+                    style = MaterialTheme.typography.headlineSmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (selectedCategory == UnitCategory.LENGTH) {
+                        FilterChip(
+                            selected = isHeightMode,
+                            onClick = {
+                                isHeightMode = !isHeightMode
+                                if (isHeightMode) {
+                                    toUnit = cmUnit
+                                    activeHeightField = 0
+                                }
+                            },
+                            label = { Text("ft + in") }
+                        )
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text("Close")
+                    }
                 }
             }
 
@@ -638,30 +325,299 @@ fun UnitConverterSheet(
                 }
             }
 
-            if (isLandscape) {
+            // From card (or ft + in height fields)
+            if (inLengthHeightMode) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    cardsSection(Modifier.weight(0.48f))
-                    interactiveBottomPane(
-                        Modifier
-                            .weight(0.52f)
-                            .fillMaxHeight()
+                    HeightInputCard(
+                        label = "Feet (ft)",
+                        value = formatExpressionForDisplay(feetExpr, numberGrouping).ifEmpty { "0" },
+                        isActive = activeHeightField == 0,
+                        useGlass = useGlass,
+                        isDarkSurface = isDarkSurface,
+                        onClick = { activeHeightField = 0 },
+                        modifier = Modifier.weight(1f)
+                    )
+                    HeightInputCard(
+                        label = "Inches (in)",
+                        value = formatExpressionForDisplay(inchesExpr, numberGrouping).ifEmpty { "0" },
+                        isActive = activeHeightField == 1,
+                        useGlass = useGlass,
+                        isDarkSurface = isDarkSurface,
+                        onClick = { activeHeightField = 1 },
+                        modifier = Modifier.weight(1f)
                     )
                 }
             } else {
-                cardsSection(Modifier.fillMaxWidth())
-                Spacer(modifier = Modifier.height(2.dp))
-                interactiveBottomPane(
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
+                UnitValueCard(
+                    label = "From",
+                    selectedUnit = fromUnit,
+                    units = categoryUnits,
+                    menuExpanded = fromMenuExpanded,
+                    onMenuExpandedChange = { fromMenuExpanded = it },
+                    onSelectUnit = { unit ->
+                        fromUnit = unit
+                        fromMenuExpanded = false
+                    },
+                    valueText = formatExpressionForDisplay(inputExpr, numberGrouping).ifEmpty { "0" },
+                    valueColor = MaterialTheme.colorScheme.onSurface,
+                    isError = false,
+                    useGlass = useGlass,
+                    isDarkSurface = isDarkSurface
                 )
             }
+
+            // Swap button row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!inLengthHeightMode) {
+                    val swapColor = if (useGlass && glassBackdrop != null) {
+                        colors.operatorContainer.copy(alpha = (glassBackdrop.glassOpacity + 0.18f).coerceAtMost(0.92f))
+                    } else {
+                        colors.operatorContainer
+                    }
+                    Surface(
+                        onClick = {
+                            val prevFrom = fromUnit
+                            fromUnit = toUnit
+                            toUnit = prevFrom
+                        },
+                        shape = CircleShape,
+                        color = swapColor,
+                        contentColor = colors.operatorContent,
+                        modifier = if (useGlass) {
+                            Modifier.border(
+                                width = 0.85.dp,
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = 0.40f),
+                                        Color.White.copy(alpha = 0.08f)
+                                    )
+                                ),
+                                shape = CircleShape
+                            )
+                        } else {
+                            Modifier
+                        }
+                    ) {
+                        Box(
+                            modifier = Modifier.size(36.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = CalculatorIcons.SwapVert,
+                                contentDescription = "Swap units",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // To card
+            UnitValueCard(
+                label = "To",
+                selectedUnit = toUnit,
+                units = categoryUnits,
+                menuExpanded = toMenuExpanded,
+                onMenuExpandedChange = { toMenuExpanded = it },
+                onSelectUnit = { unit ->
+                    toUnit = unit
+                    toMenuExpanded = false
+                },
+                valueText = when {
+                    errorText != null -> errorText
+                    !rawResultText.isNullOrEmpty() -> formatNumberForDisplay(rawResultText, numberGrouping)
+                    else -> "0"
+                },
+                valueColor = if (errorText != null) MaterialTheme.colorScheme.error else colors.previewText,
+                isError = errorText != null,
+                useGlass = useGlass,
+                isDarkSurface = isDarkSurface,
+                subtitle = feetInchesPreview
+            )
+
+            // Action row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = { showAllUnits = !showAllUnits }) {
+                    Text(if (showAllUnits) "Hide all units" else "All units")
+                }
+                FilledTonalButton(
+                    enabled = !rawResultText.isNullOrEmpty() && errorText == null,
+                    onClick = {
+                        rawResultText?.let { value ->
+                            onSendToCalculator(value.replace('\u2212', '-'))
+                        }
+                    }
+                ) {
+                    Text("Send to Calculator")
+                }
+            }
+
+            // Optional "All units in category" live table
+            if (showAllUnits && allUnitRows.isNotEmpty()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (useGlass) 0.55f else 1f))
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 170.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    items(items = allUnitRows, key = { it.unit.id }) { row ->
+                        val isTarget = row.unit.id == toUnit.id
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { toUnit = row.unit }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${row.unit.symbol} \u00B7 ${row.unit.name}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (isTarget) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = formatNumberForDisplay(row.text, numberGrouping),
+                                style = TextStyle(
+                                    fontFamily = textConfig.displayFontFamily,
+                                    fontFeatureSettings = textConfig.numberFeatureSettings,
+                                    fontSize = 15.sp,
+                                    fontWeight = if (isTarget) FontWeight.SemiBold else FontWeight.Normal
+                                ),
+                                color = if (isTarget) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Built-in numeric/operator keypad matching user's KeyShape & theme
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (row in CONVERTER_PAD_ROWS) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        for (label in row) {
+                            ConverterKey(
+                                label = label,
+                                keyShape = keyShape,
+                                isUltraLightMode = isUltraLightMode,
+                                isToggleActive = label == "All" && showAllUnits,
+                                glassOpacity = if (useGlass) glassBackdrop.glassOpacity else null,
+                                onClick = { applyKey(label) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = SHEET_CORNER_SHAPE,
+        containerColor = if (useGlass) Color.Transparent else BottomSheetDefaults.ContainerColor,
+        scrimColor = if (useGlass) Color.Black.copy(alpha = 0.42f) else BottomSheetDefaults.ScrimColor,
+        dragHandle = if (useGlass) null else {
+            { BottomSheetDefaults.DragHandle() }
+        }
+    ) {
+        if (useGlass && glassBackdrop != null) {
+            val safeDim = backdropDim.coerceIn(0f, 0.9f)
+            val tintOverlayColor = if (isDarkSurface) {
+                MaterialTheme.colorScheme.surfaceContainerLow.copy(
+                    alpha = (safeDim * 0.35f + 0.56f).coerceIn(0.56f, 0.84f)
+                )
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow.copy(
+                    alpha = (safeDim * 0.22f + 0.68f).coerceIn(0.68f, 0.88f)
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(SHEET_CORNER_SHAPE)
+                    .drawWithContent {
+                        drawContent()
+                        val strokePx = 0.85.dp.toPx()
+                        val inset = strokePx / 2f
+                        val topCornerPx = 28.dp.toPx()
+                        val rimBrush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (isDarkSurface) 0.42f else 0.78f),
+                                Color.White.copy(alpha = 0.08f),
+                                Color.Transparent
+                            ),
+                            startY = 0f,
+                            endY = 96.dp.toPx()
+                        )
+                        drawRoundRect(
+                            brush = rimBrush,
+                            topLeft = Offset(inset, inset),
+                            size = Size(
+                                (size.width - strokePx).coerceAtLeast(0f),
+                                size.height + topCornerPx
+                            ),
+                            cornerRadius = CornerRadius(topCornerPx - inset, topCornerPx - inset),
+                            style = Stroke(width = strokePx)
+                        )
+                    }
+            ) {
+                Image(
+                    bitmap = glassBackdrop.frostedBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+                if (isDarkSurface) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(Color.Black.copy(alpha = 0.36f))
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(tintOverlayColor)
+                )
+                sheetContent()
+            }
+        } else {
+            sheetContent()
         }
     }
 }
@@ -673,13 +629,12 @@ private fun HeightInputCard(
     isActive: Boolean,
     useGlass: Boolean,
     isDarkSurface: Boolean,
-    compact: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val textConfig = MaterialTheme.calculatorTextConfig
     val cardColor = if (useGlass) {
-        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkSurface) 0.44f else 0.65f)
+        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkSurface) 0.46f else 0.66f)
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
     }
@@ -693,7 +648,7 @@ private fun HeightInputCard(
             width = 0.85.dp,
             brush = Brush.linearGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = 0.40f),
+                    Color.White.copy(alpha = 0.38f),
                     Color.White.copy(alpha = 0.08f)
                 )
             ),
@@ -715,8 +670,8 @@ private fun HeightInputCard(
             .clickable(onClick = onClick)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = if (compact) 6.dp else 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = label,
@@ -728,7 +683,7 @@ private fun HeightInputCard(
                 style = TextStyle(
                     fontFamily = textConfig.displayFontFamily,
                     fontFeatureSettings = textConfig.numberFeatureSettings,
-                    fontSize = if (compact) 20.sp else 26.sp
+                    fontSize = 24.sp
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -752,12 +707,11 @@ private fun UnitValueCard(
     isError: Boolean,
     useGlass: Boolean,
     isDarkSurface: Boolean,
-    compact: Boolean,
     subtitle: String? = null
 ) {
     val textConfig = MaterialTheme.calculatorTextConfig
     val cardColor = if (useGlass) {
-        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkSurface) 0.44f else 0.65f)
+        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (isDarkSurface) 0.46f else 0.66f)
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
     }
@@ -773,7 +727,7 @@ private fun UnitValueCard(
                         width = 0.85.dp,
                         brush = Brush.linearGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = 0.40f),
+                                Color.White.copy(alpha = 0.36f),
                                 Color.White.copy(alpha = 0.08f)
                             )
                         ),
@@ -787,8 +741,8 @@ private fun UnitValueCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = if (compact) 6.dp else 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -834,11 +788,7 @@ private fun UnitValueCard(
                 style = TextStyle(
                     fontFamily = textConfig.displayFontFamily,
                     fontFeatureSettings = textConfig.numberFeatureSettings,
-                    fontSize = when {
-                        isError -> if (compact) 16.sp else 18.sp
-                        compact -> 24.sp
-                        else -> 32.sp
-                    },
+                    fontSize = if (isError) 18.sp else 28.sp,
                     fontWeight = FontWeight.Normal
                 ),
                 maxLines = 1,
@@ -867,7 +817,6 @@ private fun ConverterKey(
     isUltraLightMode: Boolean,
     isToggleActive: Boolean,
     glassOpacity: Float?,
-    compact: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -901,16 +850,12 @@ private fun ConverterKey(
                 Icon(
                     imageVector = CalculatorIcons.Backspace,
                     contentDescription = "Backspace",
-                    modifier = Modifier.size(if (compact) 20.dp else 24.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             } else {
                 Text(
                     text = label,
-                    fontSize = when {
-                        label == "All" || label == "( )" -> if (compact) 15.sp else 19.sp
-                        compact -> 19.sp
-                        else -> 26.sp
-                    },
+                    fontSize = if (label == "All" || label == "( )") 16.sp else 20.sp,
                     fontFamily = if (label.length == 1 && (label[0].isDigit() || label == ".")) {
                         textConfig.digitFontFamily
                     } else {
@@ -923,7 +868,7 @@ private fun ConverterKey(
         }
     }
 
-    val restingRadius = keyShape.restingRadiusDp.dp
+    val restingRadius = keyShape.restingRadiusDp.coerceAtMost(24).dp
     if (isUltraLightMode) {
         Surface(
             onClick = {
@@ -940,7 +885,7 @@ private fun ConverterKey(
         val interactionSource = remember { MutableInteractionSource() }
         val pressed by interactionSource.collectIsPressedAsState()
         val animatedRadius by animateDpAsState(
-            targetValue = if (pressed) keyShape.pressedRadiusDp.dp else restingRadius,
+            targetValue = if (pressed) keyShape.pressedRadiusDp.coerceAtMost(14).dp else restingRadius,
             animationSpec = spring(
                 dampingRatio = if (restingRadius == 0.dp) Spring.DampingRatioNoBouncy else Spring.DampingRatioMediumBouncy,
                 stiffness = Spring.StiffnessMedium
@@ -964,7 +909,7 @@ private fun ConverterKey(
                         width = 0.85.dp,
                         brush = Brush.linearGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = 0.40f),
+                                Color.White.copy(alpha = 0.38f),
                                 Color.White.copy(alpha = 0.08f)
                             )
                         ),

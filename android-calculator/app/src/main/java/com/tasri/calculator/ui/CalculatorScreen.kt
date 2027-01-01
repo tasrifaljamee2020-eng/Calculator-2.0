@@ -350,10 +350,14 @@ fun CalculatorScreen(
                 val isStockGoogleCompactPortrait =
                     isStockGoogle && !isWidePortrait && !state.isScientificExpanded && !isHistoryOpen
 
+                val isCircleNonStock = !isStockGoogle && !isWidePortrait &&
+                    !state.isScientificExpanded && !isHistoryOpen &&
+                    safeSettings.keyShape == com.tasri.calculator.KeyShape.CIRCLE
                 val baseKeypadWeight = when {
                     isHistoryOpen -> 0.46f
                     state.isScientificExpanded -> 0.66f
                     isStockGoogleCompactPortrait -> 0.65f
+                    isCircleNonStock -> 0.62f
                     else -> 0.58f
                 }
                 val scaledKeypadWeight = (baseKeypadWeight * safeSettings.keypadHeightScale)
