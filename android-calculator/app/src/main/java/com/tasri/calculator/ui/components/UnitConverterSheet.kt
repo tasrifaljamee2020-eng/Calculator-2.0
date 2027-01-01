@@ -114,8 +114,6 @@ fun UnitConverterSheet(
     val isDarkSurface = colors.displayBackground.luminance() < 0.5f
     val useGlass = glassBackdrop != null && !isUltraLightMode
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val isNarrow = configuration.screenWidthDp < 360
-    val isShortOrFloating = !isLandscape && (configuration.screenHeightDp < 640 || configuration.screenWidthDp < 360)
 
     var selectedCategory by remember { mutableStateOf(UnitCategory.LENGTH) }
     val initialPair = remember { UnitConverter.defaults(UnitCategory.LENGTH) }
@@ -299,14 +297,22 @@ fun UnitConverterSheet(
             )
         }
 
-        val outerHorizontalPad = if (isShortOrFloating) 10.dp else 14.dp
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+        ) {
+            val isNarrow = maxWidth < 360.dp
+            val isShortOrFloating = !isLandscape && (maxHeight < 700.dp || maxWidth < 360.dp)
+
+            val outerHorizontalPad = if (isShortOrFloating) 10.dp else 14.dp
         val outerVerticalGap = if (isLandscape || isShortOrFloating) 5.dp else 8.dp
         val keypadGap = if (isLandscape || isShortOrFloating) 5.dp else 8.dp
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .systemBarsPadding()
+                
                 .padding(horizontal = outerHorizontalPad)
                 .padding(top = if (isShortOrFloating) 4.dp else 6.dp, bottom = if (isShortOrFloating) 6.dp else 10.dp),
             verticalArrangement = Arrangement.spacedBy(outerVerticalGap)
@@ -652,6 +658,7 @@ fun UnitConverterSheet(
                     )
                 }
             }
+        }
         }
     }
 }
