@@ -18,8 +18,7 @@ class CustomizationCodecTest {
         "theme_mode", "key_shape", "color_palette", "font_choice", "tabular_numbers", "ultra_light_mode",
         "style_preset", "glass_enabled", "glass_blur_radius", "glass_vibrancy", "glass_opacity", "backdrop_dim",
         "has_custom_wallpaper", "wallpaper_version", "custom_font_name", "custom_font_version", "custom_font_scope",
-        "number_grouping", "keypad_preset", "custom_key_order", "keypad_height_scale", "incognito"
-    )
+        "number_grouping", "keypad_preset", "custom_key_order", "keypad_height_scale", "incognito", "simple_mode", "privacy_shield", "biometric_lock", "soft_keyboard", "weekend_preset", "custom_weekend_days")
 
     private val everything = CustomizationSettings(
         themeMode = ThemeMode.DARK, keyShape = KeyShape.CIRCLE, colorPalette = ColorPalette.AMOLED_BLACK,
@@ -315,7 +314,7 @@ class CustomizationCodecTest {
 
     @Test fun settingsSavedBeforePhase7GetPhase7Defaults() {
         val phase6 = CustomizationCodec.encode(everything).filterKeys {
-            it !in setOf("number_grouping", "keypad_preset", "custom_key_order", "keypad_height_scale", "incognito")
+            it !in setOf("number_grouping", "keypad_preset", "custom_key_order", "keypad_height_scale", "incognito", "simple_mode", "privacy_shield", "biometric_lock", "soft_keyboard", "weekend_preset", "custom_weekend_days")
         }
         val s = CustomizationCodec.decode { phase6[it] }
         assertEquals(NumberGrouping.NONE, s.numberGrouping)
