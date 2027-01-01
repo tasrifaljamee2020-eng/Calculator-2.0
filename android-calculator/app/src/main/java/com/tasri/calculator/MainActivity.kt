@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.Window
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.ReportDrawnWhen
@@ -53,6 +54,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         window.setBackgroundDrawable(ColorDrawable(initialWindowColor(store.settings.value)))
+        // Already cached (activity recreation): secure the window before the first frame.
+        if (store.settings.value?.isPrivacyShieldEnabled == true) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
         warmUpMathEngine()
 
         setContent {
@@ -71,6 +76,8 @@ class MainActivity : ComponentActivity() {
 
             // Stay empty (just the window background) until the saved settings are known.
             if (settings != null) {
+                PrivacyShieldEffect(window, settings.isPrivacyShieldEnabled)
+
                 val onUpdateCustomization = remember(store) { { updated: CustomizationSettings -> store.update(updated) } }
                 CalculatorTheme(settings = settings, darkTheme = darkTheme) {
                     WindowBackgroundEffect(window = window, pitchBlack = pitchBlack)
@@ -101,6 +108,19 @@ class MainActivity : ComponentActivity() {
         thread(name = "engine-warmup", isDaemon = true) {
             CalculatorEngine().evaluate("sin(1)+ln(2)+atan(3)+e^2")
         }
+    }
+}
+
+/** FLAG_SECURE while enabled: no screenshots, screen recording or recents preview of the window. */
+@Composable
+private fun PrivacyShieldEffect(window: Window, enabled: Boolean) {
+    DisposableEffect(window, enabled) {
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose { }
     }
 }
 

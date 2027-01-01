@@ -58,7 +58,8 @@ object GlassBackdropEngine {
     const val JPEG_QUALITY = 90
 
     private const val MAX_DECODE_ATTEMPTS = 3
-    private const val MAX_SOURCE_PIXELS = 250_000_000L          // reject absurd images up front
+    private const val MAX_SOURCE_DIMENSION = 4096               // pixel-bomb guard, per side
+    private const val MAX_SOURCE_PIXELS = 16_777_216L           // and in total (4096 x 4096)
     private const val MAX_AURORA_SIDE = 2048
 
     private const val FROSTED_CACHE_FILE_NAME = "frosted_cache.jpg"
@@ -98,8 +99,8 @@ object GlassBackdropEngine {
 
     /**
      * Imports the image behind [uri] as the custom wallpaper. Returns false (and leaves any existing wallpaper
-     * untouched) if the image cannot be read, decoded or saved. Never throws, never allocates a full-size
-     * bitmap: a 12-50 MP photo is decoded at a reduced size.
+     * untouched) if the image cannot be read, decoded or saved, or if either side exceeds 4096 px. Never throws,
+     * never allocates a full-size bitmap: accepted photos are decoded at a reduced size.
      */
     suspend fun importWallpaper(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO + NonCancellable) {
         try {
@@ -122,6 +123,10 @@ object GlassBackdropEngine {
         }
     }
 
+    private fun isOversized(width: Int, height: Int): Boolean =
+        width > MAX_SOURCE_DIMENSION || height > MAX_SOURCE_DIMENSION ||
+            width.toLong() * height > MAX_SOURCE_PIXELS
+
     private fun importWithImageDecoder(context: Context, uri: Uri): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
         var decoded: Bitmap? = null
@@ -133,7 +138,8 @@ object GlassBackdropEngine {
                 val w = info.size.width
                 val h = info.size.height
                 if (w > 0 && h > 0) {
-                    if (w.toLong() * h > MAX_SOURCE_PIXELS) {
+                    // Runs on the header, before any pixel memory is allocated.
+                    if (isOversized(w, h)) {
                         throw IllegalArgumentException("Image too large")
                     }
                     val fit = GlassBlurMath.fitWithin(w, h, WALLPAPER_MAX_DIMENSION)
@@ -179,7 +185,7 @@ object GlassBackdropEngine {
         val sourceWidth = bounds.outWidth
         val sourceHeight = bounds.outHeight
         if (sourceWidth <= 0 || sourceHeight <= 0) return false
-        if (sourceWidth.toLong() * sourceHeight > MAX_SOURCE_PIXELS) return false
+        if (isOversized(sourceWidth, sourceHeight)) return false
 
         // 2) Orientation (platform ExifInterface, API 24+: no extra dependency).
         val transform = GlassBlurMath.exifTransform(readExifOrientation(resolver, uri))

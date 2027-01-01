@@ -1,5 +1,8 @@
 package com.tasri.calculator
 
+import com.tasri.calculator.engine.WeekendPreset
+import java.time.DayOfWeek
+
 /** Shape of the calculator keys. Radii are in dp; "pressed" is the radius the key morphs to while held. */
 enum class KeyShape(val label: String, val restingRadiusDp: Int, val pressedRadiusDp: Int) {
     SQUIRCLE("Squircle", 28, 14),
@@ -225,7 +228,21 @@ data class CustomizationSettings(
     val customKeyOrder: List<String> = KeypadLayout.DEFAULT_ORDER,
     val keypadHeightScale: Float = KeypadLimits.DEFAULT_HEIGHT_SCALE,
     /** When true, calculations are not written to history (the result is shown as usual). */
-    val isIncognito: Boolean = false
+    val isIncognito: Boolean = false,
+
+    // ---- Phase 10: simple mode, security, input, weekends. Style presets never touch these.
+    /** Reversible simplified UI. Never changes other preferences, math or rendering. */
+    val isSimpleMode: Boolean = false,
+    /** Sets FLAG_SECURE on the window (blocks screenshots and the recents preview). */
+    val isPrivacyShieldEnabled: Boolean = false,
+    /** Optional lock for the app / history. */
+    val isBiometricLockEnabled: Boolean = false,
+    /** Optional input through the system keyboard (Gboard / voice). */
+    val isSoftKeyboardEnabled: Boolean = false,
+    /** Weekend definition for date math. Public holidays are kept separately. */
+    val weekendPreset: WeekendPreset = WeekendPreset.FRI_SAT,
+    /** Used when [weekendPreset] is CUSTOM. At most six days. */
+    val customWeekendDays: Set<DayOfWeek> = emptySet()
 ) {
     val hasCustomFont: Boolean get() = customFontName != null
 
@@ -298,8 +315,8 @@ data class CustomizationSettings(
         PRESETS_TO_MATCH.firstOrNull { applyPreset(it).copy(stylePreset = stylePreset) == this } ?: StylePreset.CUSTOM
 
     /**
-     * A copy with every float inside its limits, versions >= 0, a clean font name and a valid custom key order.
-     * Never throws.
+     * A copy with every float inside its limits, versions >= 0, a clean font name, a valid custom key order
+     * and at least one working day. Never throws.
      */
     fun withSafeRanges(): CustomizationSettings = copy(
         glassBlurRadius = GlassLimits.clamp(glassBlurRadius, GlassLimits.BLUR_RADIUS, GlassLimits.DEFAULT_BLUR_RADIUS),
@@ -310,7 +327,8 @@ data class CustomizationSettings(
         customFontVersion = customFontVersion.coerceAtLeast(0L),
         customFontName = GlassLimits.cleanFontName(customFontName),
         customKeyOrder = KeypadLayout.sanitize(customKeyOrder),
-        keypadHeightScale = GlassLimits.clamp(keypadHeightScale, KeypadLimits.HEIGHT_SCALE, KeypadLimits.DEFAULT_HEIGHT_SCALE)
+        keypadHeightScale = GlassLimits.clamp(keypadHeightScale, KeypadLimits.HEIGHT_SCALE, KeypadLimits.DEFAULT_HEIGHT_SCALE),
+        customWeekendDays = if (customWeekendDays.size < 7) customWeekendDays else emptySet()
     )
 
     companion object {

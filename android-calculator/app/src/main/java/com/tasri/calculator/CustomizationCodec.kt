@@ -1,5 +1,7 @@
 package com.tasri.calculator
 
+import java.time.DayOfWeek
+
 /**
  * Pure (Android-free) mapping between [CustomizationSettings] and flat string key/values, so that it can
  * be unit-tested on the JVM. Decoding never throws: a missing, renamed or corrupted value falls back to
@@ -37,7 +39,14 @@ object CustomizationCodec {
     const val KEY_KEYPAD_HEIGHT_SCALE = "keypad_height_scale"
     const val KEY_INCOGNITO = "incognito"
 
-    /** Key ids contain no comma, so a comma-separated list is unambiguous. */
+    const val KEY_SIMPLE_MODE = "simple_mode"
+    const val KEY_PRIVACY_SHIELD = "privacy_shield"
+    const val KEY_BIOMETRIC_LOCK = "biometric_lock"
+    const val KEY_SOFT_KEYBOARD = "soft_keyboard"
+    const val KEY_WEEKEND_PRESET = "weekend_preset"
+    const val KEY_CUSTOM_WEEKEND_DAYS = "custom_weekend_days"
+
+    /** Key ids and day names contain no comma, so a comma-separated list is unambiguous. */
     private const val KEY_ORDER_SEPARATOR = ','
 
     fun encode(settings: CustomizationSettings): Map<String, String> {
@@ -64,7 +73,14 @@ object CustomizationCodec {
             KEY_KEYPAD_PRESET to s.keypadPreset.name,
             KEY_CUSTOM_KEY_ORDER to s.customKeyOrder.joinToString(KEY_ORDER_SEPARATOR.toString()),
             KEY_KEYPAD_HEIGHT_SCALE to s.keypadHeightScale.toString(),
-            KEY_INCOGNITO to s.isIncognito.toString()
+            KEY_INCOGNITO to s.isIncognito.toString(),
+            KEY_SIMPLE_MODE to s.isSimpleMode.toString(),
+            KEY_PRIVACY_SHIELD to s.isPrivacyShieldEnabled.toString(),
+            KEY_BIOMETRIC_LOCK to s.isBiometricLockEnabled.toString(),
+            KEY_SOFT_KEYBOARD to s.isSoftKeyboardEnabled.toString(),
+            KEY_WEEKEND_PRESET to s.weekendPreset.name,
+            KEY_CUSTOM_WEEKEND_DAYS to
+                s.customWeekendDays.sorted().joinToString(KEY_ORDER_SEPARATOR.toString()) { it.name }
         )
     }
 
@@ -94,7 +110,14 @@ object CustomizationCodec {
             keypadPreset = enumOrDefault(read(KEY_KEYPAD_PRESET), d.keypadPreset),
             customKeyOrder = KeypadLayout.sanitize(read(KEY_CUSTOM_KEY_ORDER)?.split(KEY_ORDER_SEPARATOR)),
             keypadHeightScale = float(read(KEY_KEYPAD_HEIGHT_SCALE), KeypadLimits.HEIGHT_SCALE, d.keypadHeightScale),
-            isIncognito = read(KEY_INCOGNITO)?.toBooleanStrictOrNull() ?: d.isIncognito
+            isIncognito = read(KEY_INCOGNITO)?.toBooleanStrictOrNull() ?: d.isIncognito,
+
+            isSimpleMode = read(KEY_SIMPLE_MODE)?.toBooleanStrictOrNull() ?: d.isSimpleMode,
+            isPrivacyShieldEnabled = read(KEY_PRIVACY_SHIELD)?.toBooleanStrictOrNull() ?: d.isPrivacyShieldEnabled,
+            isBiometricLockEnabled = read(KEY_BIOMETRIC_LOCK)?.toBooleanStrictOrNull() ?: d.isBiometricLockEnabled,
+            isSoftKeyboardEnabled = read(KEY_SOFT_KEYBOARD)?.toBooleanStrictOrNull() ?: d.isSoftKeyboardEnabled,
+            weekendPreset = enumOrDefault(read(KEY_WEEKEND_PRESET), d.weekendPreset),
+            customWeekendDays = weekendDays(read(KEY_CUSTOM_WEEKEND_DAYS))
         )
         // Settings written before presets existed have no "style_preset": label them honestly.
         return if (read(KEY_STYLE_PRESET) == null) decoded.copy(stylePreset = decoded.detectPreset()) else decoded
@@ -102,6 +125,14 @@ object CustomizationCodec {
 
     private fun float(text: String?, range: ClosedFloatingPointRange<Float>, default: Float): Float =
         GlassLimits.clamp(text?.toFloatOrNull() ?: default, range, default)
+
+    /** Unknown names are skipped. A set covering the whole week is discarded. */
+    private fun weekendDays(text: String?): Set<DayOfWeek> =
+        text?.split(KEY_ORDER_SEPARATOR)
+            ?.mapNotNull { name -> enumValues<DayOfWeek>().firstOrNull { it.name == name } }
+            ?.toSet()
+            ?.takeIf { it.size < 7 }
+            ?: emptySet()
 
     private inline fun <reified E : Enum<E>> enumOrDefault(name: String?, default: E): E =
         enumValues<E>().firstOrNull { it.name == name } ?: default

@@ -104,6 +104,9 @@ jobs:
               r"|READ_MEDIA_|CAMERA|RECORD_AUDIO|ACCESS_.*_LOCATION"
           )
           BENIGN = re.compile(r"\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION$")   # AndroidX's own signature permission
+          # Allowed on purpose: a benign "normal" permission (no runtime prompt, no network or data access),
+          # required by the platform BiometricPrompt (API 28+) for the optional app lock.
+          ALLOWED = {"android.permission.USE_BIOMETRIC"}
 
           violations = []
           for path in sys.argv[1:]:
@@ -111,6 +114,9 @@ jobs:
               names = sorted({e.get(NAME) for e in root.iter() if e.tag.startswith("uses-permission") and e.get(NAME)})
               print(f"{path}\n  uses-permission: {', '.join(names) if names else '(none)'}")
               for name in names:
+                  if name in ALLOWED:
+                      print(f"  allowed: {name} (benign normal permission)")
+                      continue
                   if FORBIDDEN.search(name) and not BENIGN.search(name):
                       violations.append(f"{name}  ({path})")
           if violations:

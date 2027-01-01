@@ -1,5 +1,12 @@
+// === ui\components\CalculatorDisplay.kt ===
 package com.tasri.calculator.ui.components
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
 import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -11,6 +18,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -33,6 +41,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -50,18 +61,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,7 +97,40 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@Suppress("DEPRECATION")
+/**
+ * Writes raw unformatted calculator text to the system clipboard, normalizing minus signs and marking
+ * the clip as sensitive on Android 13+ (API 33+) so previews stay masked and keyboards exclude it.
+ */
+internal fun copySensitiveText(
+    context: Context,
+    text: String,
+    label: String = "Calculator"
+) {
+    val normalized = text.replace('\u2212', '-')
+    if (normalized.isEmpty()) return
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    val clip = ClipData.newPlainText(label, normalized).apply {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+    }
+    clipboard.setPrimaryClip(clip)
+}
+
+internal fun readClipboardText(context: Context): String? {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
+    val clip = clipboard.primaryClip ?: return null
+    if (clip.itemCount <= 0) return null
+    return clip.getItemAt(0)?.coerceToText(context)?.toString()
+}
+
+internal fun hasClipboardText(context: Context): Boolean {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+    return clipboard.hasPrimaryClip() && (clipboard.primaryClip?.itemCount ?: 0) > 0
+}
+
 @Composable
 fun CalculatorDisplaySection(
     state: CalculatorUiState,
@@ -93,20 +141,28 @@ fun CalculatorDisplaySection(
     isStockGoogle: Boolean = false,
     numberGrouping: NumberGrouping,
     isIncognito: Boolean,
+    isSimpleMode: Boolean = false,
+    isSoftKeyboardEnabled: Boolean = false,
+    softInputValue: TextFieldValue = TextFieldValue(""),
+    onSoftInputValueChange: (TextFieldValue) -> Unit = {},
+    onSoftInputFocusChanged: (Boolean) -> Unit = {},
+    onSubmitSoftInput: () -> Unit = {},
     onToggleHistory: () -> Unit,
     onSetHistoryOpen: (Boolean) -> Unit,
     onAction: (CalculatorAction) -> Unit,
     onToggleIncognito: () -> Unit,
     onOpenUnitConverter: () -> Unit,
+    onOpenDateCalculator: () -> Unit = {},
+    onOpenFinanceTools: () -> Unit = {},
     onOpenCustomize: () -> Unit,
     onOpenAboutDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.calculatorColors
     val textConfig = MaterialTheme.calculatorTextConfig
+    val context = LocalContext.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val clipboardManager = LocalClipboardManager.current
     val swipeThresholdPx = with(density) { 28.dp.toPx() }
     var menuExpanded by remember { mutableStateOf(false) }
     var copyPasteMenuExpanded by remember { mutableStateOf(false) }
@@ -168,12 +224,21 @@ fun CalculatorDisplaySection(
                 isHistoryOpen = isHistoryOpen,
                 hasHistory = state.history.isNotEmpty(),
                 isIncognito = isIncognito,
+                isSimpleMode = isSimpleMode,
                 menuExpanded = menuExpanded,
                 onToggleHistory = onToggleHistory,
                 onMenuExpandedChange = { menuExpanded = it },
                 onOpenUnitConverter = {
                     menuExpanded = false
                     onOpenUnitConverter()
+                },
+                onOpenDateCalculator = {
+                    menuExpanded = false
+                    onOpenDateCalculator()
+                },
+                onOpenFinanceTools = {
+                    menuExpanded = false
+                    onOpenFinanceTools()
                 },
                 onToggleIncognito = {
                     menuExpanded = false
@@ -382,6 +447,20 @@ fun CalculatorDisplaySection(
                         }
                     }
                 }
+
+                // Shown ONLY when Soft Keyboard & Voice Mode is enabled.
+                if (isSoftKeyboardEnabled && !isHistoryOpen) {
+                    Spacer(modifier = Modifier.height(if (isCompactHeight) 4.dp else 8.dp))
+                    SoftKeyboardInputBar(
+                        value = softInputValue,
+                        isGlassEnabled = isGlassEnabled,
+                        isCompactHeight = isCompactHeight,
+                        onValueChange = onSoftInputValueChange,
+                        onFocusChanged = onSoftInputFocusChanged,
+                        onSubmit = onSubmitSoftInput,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
 
             Box(
@@ -398,25 +477,22 @@ fun CalculatorDisplaySection(
                         DropdownMenuItem(
                             text = { Text("Copy") },
                             onClick = {
-                                // Always copy raw unformatted text (no grouping separators).
+                                // Always copy raw unformatted text (no grouping separators) with sensitive flag.
                                 val raw = if (showResultMode) {
                                     state.livePreview
                                 } else {
                                     state.livePreview.ifEmpty { state.expression }
                                 }
-                                val normalized = raw.replace('\u2212', '-')
-                                if (normalized.isNotEmpty()) {
-                                    clipboardManager.setText(AnnotatedString(normalized))
-                                }
+                                copySensitiveText(context, raw)
                                 copyPasteMenuExpanded = false
                             }
                         )
                     }
                     DropdownMenuItem(
                         text = { Text("Paste") },
-                        enabled = clipboardManager.hasText(),
+                        enabled = hasClipboardText(context),
                         onClick = {
-                            val clipText = clipboardManager.getText()?.text
+                            val clipText = readClipboardText(context)
                             if (!clipText.isNullOrEmpty()) {
                                 onAction(CalculatorAction.PasteText(clipText))
                             }
@@ -430,14 +506,128 @@ fun CalculatorDisplaySection(
 }
 
 @Composable
+private fun SoftKeyboardInputBar(
+    value: TextFieldValue,
+    isGlassEnabled: Boolean,
+    isCompactHeight: Boolean,
+    onValueChange: (TextFieldValue) -> Unit,
+    onFocusChanged: (Boolean) -> Unit,
+    onSubmit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.calculatorColors
+    val textConfig = MaterialTheme.calculatorTextConfig
+    var isFocused by remember { mutableStateOf(false) }
+
+    val containerColor = if (isGlassEnabled) {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.62f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val borderColor = if (isFocused) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isGlassEnabled) 0.55f else 0.9f)
+    }
+
+    Row(
+        modifier = modifier
+            .height(if (isCompactHeight) 36.dp else 42.dp)
+            .clip(RoundedCornerShape(21.dp))
+            .background(containerColor)
+            .border(width = 1.dp, color = borderColor, shape = RoundedCornerShape(21.dp))
+            .padding(start = 14.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (value.text.isEmpty()) {
+                Text(
+                    text = "Type, dictate, or write math\u2026",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontFamily = textConfig.displayFontFamily,
+                    fontFeatureSettings = textConfig.numberFeatureSettings
+                ),
+                cursorBrush = SolidColor(colors.cursorColor),
+                // KeyboardType.Text preserves Gboard/Samsung voice dictation, swipe typing, and handwriting.
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Text,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { onSubmit() }
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { focusState ->
+                        isFocused = focusState.isFocused
+                        onFocusChanged(focusState.isFocused)
+                    }
+            )
+        }
+
+        if (value.text.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable { onValueChange(TextFieldValue("")) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = CalculatorIcons.Close,
+                    contentDescription = "Clear input",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Surface(
+                onClick = onSubmit,
+                shape = CircleShape,
+                color = colors.equalsContainer,
+                contentColor = colors.equalsContent
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Add",
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun DisplayTopBar(
     isHistoryOpen: Boolean,
     hasHistory: Boolean,
     isIncognito: Boolean,
+    isSimpleMode: Boolean,
     menuExpanded: Boolean,
     onToggleHistory: () -> Unit,
     onMenuExpandedChange: (Boolean) -> Unit,
     onOpenUnitConverter: () -> Unit,
+    onOpenDateCalculator: () -> Unit,
+    onOpenFinanceTools: () -> Unit,
     onToggleIncognito: () -> Unit,
     onClearHistory: () -> Unit,
     onOpenCustomize: () -> Unit,
@@ -508,10 +698,20 @@ private fun DisplayTopBar(
                 onDismissRequest = { onMenuExpandedChange(false) },
                 shape = RoundedCornerShape(16.dp)
             ) {
-                DropdownMenuItem(
-                    text = { Text("Unit converter") },
-                    onClick = onOpenUnitConverter
-                )
+                if (!isSimpleMode) {
+                    DropdownMenuItem(
+                        text = { Text("Unit converter") },
+                        onClick = onOpenUnitConverter
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Date calculator") },
+                        onClick = onOpenDateCalculator
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Finance tools") },
+                        onClick = onOpenFinanceTools
+                    )
+                }
                 DropdownMenuItem(
                     text = {
                         Text(if (isIncognito) "Turn off incognito" else "Incognito mode")
